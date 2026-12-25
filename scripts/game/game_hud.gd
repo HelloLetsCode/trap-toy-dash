@@ -18,6 +18,8 @@ signal pause_toggled(paused: bool)
 
 const FONT_HEAVY_PATH: String = "res://assets/fonts/GenSenRounded2TW-H.otf"
 const FONT_BOLD_PATH: String = "res://assets/fonts/GenSenRounded2TW-B.otf"
+const LOGO_PATH: String = "res://assets/ui/logo_trap_toy_dash.png"
+const ICON_DIR: String = "res://assets/ui/icons"
 
 # Role color palette
 const COL_NAVY_INK: Color = Color("#182B49")
@@ -73,6 +75,7 @@ const AWARD_ORDER: Array[String] = [
 
 var _font_heavy: Font = null
 var _font_bold: Font = null
+var _tex_cache: Dictionary = {}
 var _slider_grabber_tex: ImageTexture = null
 var _slider_grabber_hl_tex: ImageTexture = null
 var _dropdown_arrow_tex: ImageTexture = null
@@ -223,7 +226,7 @@ var _prep_crosshair: _CrosshairDot = null
 var _prep_hint_label: Label = null
 var _prep_slot_panels: Array[PanelContainer] = []
 var _prep_slot_glows: Array[Panel] = []
-var _prep_slot_icons: Array[_TrapIcon] = []
+var _prep_slot_icons: Array[TextureRect] = []
 var _prep_slot_names: Array[Label] = []
 var _prep_slot_surfaces: Array[Label] = []
 var _prep_slot_surf_bgs: Array[PanelContainer] = []
@@ -235,7 +238,7 @@ var _prep_key_teleport_lbl: Label = null
 var _prep_page_badge: Label = null
 
 # Race HUD refs
-var _race_rank_crown: _MiniCrown = null
+var _race_rank_crown: TextureRect = null
 var _race_rank_label: Label = null
 var _race_timer_label: Label = null
 var _race_heat_label: Label = null
@@ -255,6 +258,7 @@ var _race_respawn_label: Label = null
 var _results_ribbon: PanelContainer = null
 var _results_title_label: Label = null
 var _results_sub_label: Label = null
+var _results_twist_pill: PanelContainer = null
 var _results_standings_vbox: VBoxContainer = null
 var _results_awards_hbox: HBoxContainer = null
 var _results_next_twist_label: Label = null
@@ -293,32 +297,6 @@ class _CrosshairDot extends Control:
 		draw_circle(c + Vector2(-1.0, -1.0), 1.1, Color(1, 1, 1, 0.85))
 
 
-class _MiniCrown extends Control:
-	func _init() -> void:
-		custom_minimum_size = Vector2(28, 20)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		var w: float = size.x
-		var h: float = size.y
-		var pts: PackedVector2Array = PackedVector2Array([
-			Vector2(w * 0.10, h * 0.86),
-			Vector2(w * 0.06, h * 0.28),
-			Vector2(w * 0.30, h * 0.54),
-			Vector2(w * 0.50, h * 0.10),
-			Vector2(w * 0.70, h * 0.54),
-			Vector2(w * 0.94, h * 0.28),
-			Vector2(w * 0.90, h * 0.86),
-		])
-		draw_colored_polygon(pts, Color("#FFD43B"))
-		var outline: PackedVector2Array = pts.duplicate()
-		outline.append(pts[0])
-		draw_polyline(outline, Color("#182B49"), 2.2, true)
-		draw_circle(Vector2(w * 0.50, h * 0.62), 2.1, Color("#FF4D4F"))
-		draw_circle(Vector2(w * 0.26, h * 0.68), 1.6, Color("#12B8D6"))
-		draw_circle(Vector2(w * 0.74, h * 0.68), 1.6, Color("#12B8D6"))
-
-
 class _VerifiedSeal extends Control:
 	func _init() -> void:
 		custom_minimum_size = Vector2(22, 22)
@@ -339,255 +317,6 @@ class _VerifiedSeal extends Control:
 		draw_polyline(outline, Color("#182B49"), 1.6, true)
 		draw_line(c + Vector2(-4.0, 0.2), c + Vector2(-1.0, 3.4), Color.WHITE, 2.4, true)
 		draw_line(c + Vector2(-1.0, 3.4), c + Vector2(4.6, -3.2), Color.WHITE, 2.4, true)
-
-
-class _TrapIcon extends Control:
-	var trap_id: String = "spring_flipper"
-
-	func _init() -> void:
-		custom_minimum_size = Vector2(46, 40)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func set_trap_id(id: String) -> void:
-		trap_id = id
-		queue_redraw()
-
-	func _draw() -> void:
-		var w: float = size.x
-		var h: float = size.y
-		var navy: Color = Color("#182B49")
-		match trap_id:
-			"spring_flipper":
-				# Base plate
-				draw_rect(Rect2(w * 0.14, h * 0.78, w * 0.72, h * 0.16), Color("#CBD5E1"), true)
-				draw_rect(Rect2(w * 0.14, h * 0.78, w * 0.72, h * 0.16), navy, false, 2.0)
-				# Zigzag spring coil
-				var coil: PackedVector2Array = PackedVector2Array([
-					Vector2(w * 0.30, h * 0.78),
-					Vector2(w * 0.70, h * 0.66),
-					Vector2(w * 0.30, h * 0.54),
-					Vector2(w * 0.70, h * 0.42),
-				])
-				draw_polyline(coil, Color("#64748B"), 3.2, true)
-				# Orange top pad
-				draw_rect(Rect2(w * 0.12, h * 0.26, w * 0.76, h * 0.19), Color("#FF7A1A"), true)
-				draw_rect(Rect2(w * 0.12, h * 0.26, w * 0.76, h * 0.19), navy, false, 2.2)
-				# Up chevron
-				var ch: PackedVector2Array = PackedVector2Array([
-					Vector2(w * 0.36, h * 0.19),
-					Vector2(w * 0.50, h * 0.06),
-					Vector2(w * 0.64, h * 0.19),
-				])
-				draw_polyline(ch, Color("#FF4D4F"), 3.0, true)
-			"ice_slip":
-				var hex: PackedVector2Array = PackedVector2Array([
-					Vector2(w * 0.12, h * 0.52),
-					Vector2(w * 0.32, h * 0.18),
-					Vector2(w * 0.76, h * 0.18),
-					Vector2(w * 0.90, h * 0.52),
-					Vector2(w * 0.70, h * 0.84),
-					Vector2(w * 0.24, h * 0.84),
-				])
-				draw_colored_polygon(hex, Color("#38BDF8"))
-				var ho: PackedVector2Array = hex.duplicate()
-				ho.append(hex[0])
-				draw_polyline(ho, navy, 2.2, true)
-				draw_line(Vector2(w * 0.30, h * 0.66), Vector2(w * 0.46, h * 0.30), Color.WHITE, 3.0, true)
-				draw_line(Vector2(w * 0.49, h * 0.70), Vector2(w * 0.62, h * 0.40), Color(1, 1, 1, 0.85), 2.4, true)
-			"turbo_boost":
-				draw_rect(Rect2(w * 0.08, h * 0.22, w * 0.84, h * 0.58), Color("#22C55E"), true)
-				draw_rect(Rect2(w * 0.08, h * 0.22, w * 0.84, h * 0.58), navy, false, 2.2)
-				var a1: PackedVector2Array = PackedVector2Array([
-					Vector2(w * 0.22, h * 0.34),
-					Vector2(w * 0.42, h * 0.51),
-					Vector2(w * 0.22, h * 0.68),
-				])
-				var a2: PackedVector2Array = PackedVector2Array([
-					Vector2(w * 0.52, h * 0.34),
-					Vector2(w * 0.72, h * 0.51),
-					Vector2(w * 0.52, h * 0.68),
-				])
-				draw_polyline(a1, Color("#FFD43B"), 4.2, true)
-				draw_polyline(a2, Color.WHITE, 4.2, true)
-			"boxing_wall":
-				# Wall bracket
-				draw_rect(Rect2(w * 0.06, h * 0.14, w * 0.16, h * 0.72), Color("#64748B"), true)
-				draw_rect(Rect2(w * 0.06, h * 0.14, w * 0.16, h * 0.72), navy, false, 2.0)
-				# Scissor/spring arm
-				draw_line(Vector2(w * 0.22, h * 0.36), Vector2(w * 0.46, h * 0.62), Color("#94A3B8"), 3.0)
-				draw_line(Vector2(w * 0.22, h * 0.62), Vector2(w * 0.46, h * 0.36), Color("#94A3B8"), 3.0)
-				# Chunky red boxing glove
-				draw_circle(Vector2(w * 0.68, h * 0.50), h * 0.30, navy)
-				draw_circle(Vector2(w * 0.68, h * 0.50), h * 0.24, Color("#FF4D4F"))
-				draw_circle(Vector2(w * 0.56, h * 0.70), h * 0.14, navy)
-				draw_circle(Vector2(w * 0.56, h * 0.70), h * 0.09, Color("#FF4D4F"))
-				draw_circle(Vector2(w * 0.74, h * 0.38), h * 0.07, Color(1, 1, 1, 0.75))
-			"wind_turbine":
-				var c: Vector2 = Vector2(w * 0.44, h * 0.50)
-				draw_circle(c, h * 0.40, Color("#EDE9FE"))
-				draw_arc(c, h * 0.40, 0.0, TAU, 24, navy, 2.0, true)
-				for i: int in range(3):
-					var a: float = float(i) * TAU / 3.0 - 0.3
-					var p1: Vector2 = c + Vector2(cos(a - 0.28), sin(a - 0.28)) * (h * 0.34)
-					var p2: Vector2 = c + Vector2(cos(a + 0.22), sin(a + 0.22)) * (h * 0.30)
-					draw_colored_polygon(PackedVector2Array([c, p1, p2]), Color("#7C3AED"))
-				draw_circle(c, 5.2, navy)
-				draw_circle(c, 3.0, Color("#FFD43B"))
-				draw_line(Vector2(w * 0.74, h * 0.32), Vector2(w * 0.96, h * 0.32), Color("#12B8D6"), 2.8, true)
-				draw_line(Vector2(w * 0.78, h * 0.54), Vector2(w * 0.96, h * 0.54), Color("#12B8D6"), 2.8, true)
-			"pendulum_mallet":
-				draw_rect(Rect2(w * 0.12, h * 0.08, w * 0.76, h * 0.14), Color("#64748B"), true)
-				draw_rect(Rect2(w * 0.12, h * 0.08, w * 0.76, h * 0.14), navy, false, 1.8)
-				draw_line(Vector2(w * 0.50, h * 0.22), Vector2(w * 0.64, h * 0.60), navy, 3.4)
-				# Mallet head
-				var m_pts: PackedVector2Array = PackedVector2Array([
-					Vector2(w * 0.38, h * 0.48),
-					Vector2(w * 0.84, h * 0.34),
-					Vector2(w * 0.92, h * 0.70),
-					Vector2(w * 0.46, h * 0.84),
-				])
-				draw_colored_polygon(m_pts, Color("#FFD43B"))
-				var mo: PackedVector2Array = m_pts.duplicate()
-				mo.append(m_pts[0])
-				draw_polyline(mo, navy, 2.2, true)
-				draw_line(Vector2(w * 0.43, h * 0.66), Vector2(w * 0.87, h * 0.52), Color("#FF4D4F"), 4.2)
-			_:
-				draw_circle(size * 0.5, minf(w, h) * 0.34, Color("#12B8D6"))
-
-
-class _AwardIcon extends Control:
-	var award_id: String = "award.champion"
-
-	func _init() -> void:
-		custom_minimum_size = Vector2(36, 32)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func set_award_id(id: String) -> void:
-		award_id = id
-		queue_redraw()
-
-	func _draw() -> void:
-		var w: float = size.x
-		var h: float = size.y
-		var navy: Color = Color("#182B49")
-		match award_id:
-			"award.champion":
-				var pts: PackedVector2Array = PackedVector2Array([
-					Vector2(w * 0.12, h * 0.84),
-					Vector2(w * 0.08, h * 0.30),
-					Vector2(w * 0.32, h * 0.52),
-					Vector2(w * 0.50, h * 0.12),
-					Vector2(w * 0.68, h * 0.52),
-					Vector2(w * 0.92, h * 0.30),
-					Vector2(w * 0.88, h * 0.84),
-				])
-				draw_colored_polygon(pts, Color("#FFD43B"))
-				var o: PackedVector2Array = pts.duplicate()
-				o.append(pts[0])
-				draw_polyline(o, navy, 2.2, true)
-				draw_circle(Vector2(w * 0.50, h * 0.60), 3.0, Color("#FF4D4F"))
-			"award.top_trapper":
-				var c: Vector2 = size * 0.5
-				draw_circle(c, 12.0, Color("#FF4D4F"))
-				draw_arc(c, 12.0, 0.0, TAU, 24, navy, 2.2, true)
-				draw_circle(c, 7.0, Color.WHITE)
-				draw_circle(c, 3.2, Color("#FF4D4F"))
-			"award.combo_master":
-				var bolt: PackedVector2Array = PackedVector2Array([
-					Vector2(w * 0.56, h * 0.06),
-					Vector2(w * 0.22, h * 0.54),
-					Vector2(w * 0.50, h * 0.54),
-					Vector2(w * 0.42, h * 0.94),
-					Vector2(w * 0.78, h * 0.42),
-					Vector2(w * 0.50, h * 0.42),
-				])
-				draw_colored_polygon(bolt, Color("#12B8D6"))
-				var bo: PackedVector2Array = bolt.duplicate()
-				bo.append(bolt[0])
-				draw_polyline(bo, navy, 2.0, true)
-			"award.self_trap":
-				var c2: Vector2 = size * 0.5
-				draw_circle(c2, 12.0, Color("#FFD43B"))
-				draw_arc(c2, 12.0, 0.0, TAU, 24, navy, 2.2, true)
-				draw_line(Vector2(w * 0.36, h * 0.36), Vector2(w * 0.64, h * 0.64), navy, 3.0, true)
-				draw_line(Vector2(w * 0.64, h * 0.36), Vector2(w * 0.36, h * 0.64), navy, 3.0, true)
-			_:
-				var c3: Vector2 = size * 0.5
-				draw_circle(c3, 11.0, Color("#22C55E"))
-				draw_arc(c3, 11.0, 0.0, TAU, 24, navy, 2.0, true)
-
-
-class _ZodiacAvatar extends Control:
-	var head_id: String = "dragon"
-	var body_color: Color = Color("#FF4F87")
-
-	func _init() -> void:
-		custom_minimum_size = Vector2(38, 38)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func configure(h_id: String, col: Color) -> void:
-		head_id = h_id
-		body_color = col
-		queue_redraw()
-
-	func _draw() -> void:
-		var w: float = size.x
-		var h: float = size.y
-		var navy: Color = Color("#182B49")
-		var c: Vector2 = Vector2(w * 0.5, h * 0.56)
-		# Ears / horns behind head
-		match head_id:
-			"dragon":
-				draw_colored_polygon(PackedVector2Array([
-					Vector2(w * 0.24, h * 0.36), Vector2(w * 0.14, h * 0.08), Vector2(w * 0.38, h * 0.26)
-				]), Color("#FFD43B"))
-				draw_colored_polygon(PackedVector2Array([
-					Vector2(w * 0.76, h * 0.36), Vector2(w * 0.86, h * 0.08), Vector2(w * 0.62, h * 0.26)
-				]), Color("#FFD43B"))
-			"tiger":
-				draw_circle(Vector2(w * 0.22, h * 0.26), 6.5, navy)
-				draw_circle(Vector2(w * 0.22, h * 0.26), 4.6, body_color)
-				draw_circle(Vector2(w * 0.78, h * 0.26), 6.5, navy)
-				draw_circle(Vector2(w * 0.78, h * 0.26), 4.6, body_color)
-			"rabbit":
-				draw_rect(Rect2(w * 0.24, h * 0.05, 8.0, 18.0), body_color, true)
-				draw_rect(Rect2(w * 0.24, h * 0.05, 8.0, 18.0), navy, false, 1.8)
-				draw_rect(Rect2(w * 0.56, h * 0.05, 8.0, 18.0), body_color, true)
-				draw_rect(Rect2(w * 0.56, h * 0.05, 8.0, 18.0), navy, false, 1.8)
-			"ox":
-				draw_arc(Vector2(w * 0.20, h * 0.28), 7.0, 0.2, 3.2, 10, Color("#F8FAFC"), 3.2, true)
-				draw_arc(Vector2(w * 0.80, h * 0.28), 7.0, 0.0, 2.9, 10, Color("#F8FAFC"), 3.2, true)
-			"rooster":
-				draw_circle(Vector2(w * 0.38, h * 0.19), 5.0, Color("#FF4D4F"))
-				draw_circle(Vector2(w * 0.52, h * 0.14), 5.8, Color("#FF4D4F"))
-				draw_circle(Vector2(w * 0.64, h * 0.20), 4.6, Color("#FF4D4F"))
-			"pig":
-				draw_colored_polygon(PackedVector2Array([
-					Vector2(w * 0.18, h * 0.34), Vector2(w * 0.10, h * 0.16), Vector2(w * 0.34, h * 0.24)
-				]), body_color)
-				draw_colored_polygon(PackedVector2Array([
-					Vector2(w * 0.82, h * 0.34), Vector2(w * 0.90, h * 0.16), Vector2(w * 0.66, h * 0.24)
-				]), body_color)
-		# Rounded toy head block
-		var head_r: Rect2 = Rect2(w * 0.14, h * 0.24, w * 0.72, h * 0.66)
-		draw_rect(head_r, body_color, true)
-		draw_rect(head_r, navy, false, 2.4)
-		# Glossy eyes
-		draw_circle(c + Vector2(-6.0, -2.0), 3.3, navy)
-		draw_circle(c + Vector2(6.0, -2.0), 3.3, navy)
-		draw_circle(c + Vector2(-6.9, -3.1), 1.1, Color.WHITE)
-		draw_circle(c + Vector2(5.1, -3.1), 1.1, Color.WHITE)
-		# Cute feature
-		if head_id == "pig":
-			draw_rect(Rect2(c.x - 6.0, c.y + 3.0, 12.0, 7.0), Color("#FDA4AF"), true)
-			draw_circle(c + Vector2(-2.6, 6.5), 1.1, navy)
-			draw_circle(c + Vector2(2.6, 6.5), 1.1, navy)
-		elif head_id == "rooster":
-			draw_colored_polygon(PackedVector2Array([
-				c + Vector2(-4.0, 2.5), c + Vector2(4.0, 2.5), c + Vector2(0.0, 8.5)
-			]), Color("#FFD43B"))
-		else:
-			draw_arc(c + Vector2(0.0, 2.5), 4.5, 0.2, PI - 0.2, 8, navy, 1.8, true)
 
 
 # --- Lifecycle ---
@@ -1002,6 +731,49 @@ func _load_font_safe(res_path: String) -> Font:
 		if ff.load_dynamic_font(abs_path) == OK:
 			return ff
 	return null
+
+
+func _load_tex_safe(res_path: String) -> Texture2D:
+	if _tex_cache.has(res_path):
+		return _tex_cache[res_path] as Texture2D
+	var tex: Texture2D = null
+	if ResourceLoader.exists(res_path):
+		tex = load(res_path) as Texture2D
+	if tex == null:
+		var abs_path: String = ProjectSettings.globalize_path(res_path)
+		if FileAccess.file_exists(abs_path):
+			var img: Image = Image.load_from_file(abs_path)
+			if img != null and not img.is_empty():
+				img.generate_mipmaps()
+				tex = ImageTexture.create_from_image(img)
+	_tex_cache[res_path] = tex
+	return tex
+
+
+func _make_icon_rect(res_path: String, sz: Vector2) -> TextureRect:
+	var tr: TextureRect = TextureRect.new()
+	tr.texture = _load_tex_safe(res_path)
+	tr.custom_minimum_size = sz
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return tr
+
+
+func _get_trap_icon_path(tid: String) -> String:
+	return "%s/icon_trap_%s.png" % [ICON_DIR, tid]
+
+
+func _get_zodiac_icon_path(hid: String) -> String:
+	return "%s/icon_zodiac_%s.png" % [ICON_DIR, hid]
+
+
+func _get_award_icon_path(aid: String) -> String:
+	var stem: String = aid.trim_prefix("award.")
+	if stem.is_empty():
+		stem = "champion"
+	return "%s/icon_award_%s.png" % [ICON_DIR, stem]
 
 
 func _build_slider_textures() -> void:
@@ -1518,51 +1290,40 @@ func _build_title_view() -> void:
 	_phase_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_phase_title)
 
-	# Open sculptural floating logo upper-left (ZERO dark backing card!)
+	# Open sculptural floating 3D transparent Logo upper-left (ZERO dark backing panel!)
 	var logo_pivot: Control = Control.new()
 	logo_pivot.name = "SculpturalLogo"
-	logo_pivot.position = Vector2(58, 36)
-	logo_pivot.size = Vector2(460, 224)
-	logo_pivot.pivot_offset = Vector2(18, 95)
-	logo_pivot.rotation_degrees = -3.0
+	logo_pivot.position = Vector2(28, 6)
+	logo_pivot.size = Vector2(464, 256)
+	logo_pivot.pivot_offset = Vector2(232, 112)
+	logo_pivot.rotation_degrees = -2.0
 	logo_pivot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_phase_title.add_child(logo_pivot)
 
 	var logo_col: VBoxContainer = VBoxContainer.new()
-	logo_col.add_theme_constant_override("separation", -10)
+	logo_col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	logo_col.add_theme_constant_override("separation", -16)
+	logo_col.alignment = BoxContainer.ALIGNMENT_BEGIN
 	logo_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	logo_pivot.add_child(logo_col)
 
-	var row1: HBoxContainer = HBoxContainer.new()
-	row1.add_theme_constant_override("separation", 10)
-	row1.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var w_trap: Label = Label.new()
-	w_trap.text = "TRAP"
-	w_trap.label_settings = _make_outlined_settings(true, 62, COL_YELLOW, 12, 12, Vector2(0, 6))
-	var w_toy: Label = Label.new()
-	w_toy.text = "TOY"
-	w_toy.label_settings = _make_outlined_settings(true, 62, COL_TEAL, 12, 12, Vector2(0, 6))
-	row1.add_child(w_trap)
-	row1.add_child(w_toy)
-	logo_col.add_child(row1)
-
-	var w_dash: Label = Label.new()
-	w_dash.text = "DASH!"
-	w_dash.label_settings = _make_outlined_settings(true, 76, COL_CORAL, 12, 12, Vector2(0, 6))
-	logo_col.add_child(w_dash)
+	var logo_tex_rect: TextureRect = _make_icon_rect(LOGO_PATH, Vector2(456, 226))
+	logo_tex_rect.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	logo_col.add_child(logo_tex_rect)
 
 	var sub_pad: MarginContainer = MarginContainer.new()
-	sub_pad.add_theme_constant_override("margin_top", 10)
-	sub_pad.add_theme_constant_override("margin_left", 6)
+	sub_pad.add_theme_constant_override("margin_top", 2)
+	sub_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_logo_sub_label = Label.new()
-	_logo_sub_label.label_settings = _make_outlined_settings(true, 28, COL_CLOUD_WHITE, 8, 6, Vector2(0, 4))
+	_logo_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_logo_sub_label.label_settings = _make_outlined_settings(true, 28, COL_CLOUD_WHITE, 8, 5, Vector2(0, 4))
 	sub_pad.add_child(_logo_sub_label)
 	logo_col.add_child(sub_pad)
 
 	# Left column controls (leaving right ~62% completely open!)
 	var left_col: VBoxContainer = VBoxContainer.new()
 	left_col.name = "TitleMenuColumn"
-	left_col.position = Vector2(58, 286)
+	left_col.position = Vector2(56, 274)
 	left_col.size = Vector2(360, 400)
 	left_col.add_theme_constant_override("separation", 11)
 	_phase_title.add_child(left_col)
@@ -2015,7 +1776,7 @@ func _build_multiplayer_modal() -> void:
 
 func _build_lobby_modal() -> void:
 	var shell: Dictionary = _create_modal_shell(
-		"RoomLobbyModal", Vector2(1060, 620),
+		"RoomLobbyModal", Vector2(1060, 668),
 		COL_TEAL, COL_TEAL_LIP, Color.WHITE,
 		Callable(self, "_on_lobby_leave_pressed")
 	)
@@ -2068,7 +1829,7 @@ func _build_lobby_modal() -> void:
 	_lobby_players_grid.columns = 2
 	_lobby_players_grid.add_theme_constant_override("h_separation", 10)
 	_lobby_players_grid.add_theme_constant_override("v_separation", 8)
-	_lobby_players_grid.custom_minimum_size = Vector2(0, 232)
+	_lobby_players_grid.custom_minimum_size = Vector2(0, 240)
 	left.add_child(_lobby_players_grid)
 
 	# Cosmetic Picker card
@@ -2089,9 +1850,10 @@ func _build_lobby_modal() -> void:
 	_apply_font(_lobby_cosmetic_heading, true, 17, COL_NAVY_INK)
 	cos_vbox.add_child(_lobby_cosmetic_heading)
 
-	# Head row
+	# Head row (glossy 3D Zodiac bust selector chips)
 	var h_row: HBoxContainer = HBoxContainer.new()
 	h_row.add_theme_constant_override("separation", 6)
+	h_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	cos_vbox.add_child(h_row)
 	_lobby_head_label = Label.new()
 	_lobby_head_label.custom_minimum_size = Vector2(54, 0)
@@ -2099,12 +1861,18 @@ func _build_lobby_modal() -> void:
 	h_row.add_child(_lobby_head_label)
 	var h_flow: HFlowContainer = HFlowContainer.new()
 	h_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h_flow.add_theme_constant_override("h_separation", 6)
-	h_flow.add_theme_constant_override("v_separation", 6)
+	h_flow.add_theme_constant_override("h_separation", 5)
+	h_flow.add_theme_constant_override("v_separation", 5)
 	h_row.add_child(h_flow)
 	_lobby_head_btns.clear()
 	for hid: String in ZODIAC_HEADS:
 		var hbtn: Button = _make_compact_chip(_loc("cosmetic.head." + hid))
+		hbtn.custom_minimum_size = Vector2(72, 74)
+		hbtn.icon = _load_tex_safe(_get_zodiac_icon_path(hid))
+		hbtn.expand_icon = true
+		hbtn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		hbtn.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		hbtn.add_theme_constant_override("icon_max_width", 48)
 		var cap_h: String = hid
 		hbtn.pressed.connect(func() -> void:
 			_pick_cosmetic(cap_h, "", -1)
@@ -2286,6 +2054,36 @@ func _style_chip(btn: Button, active: bool) -> void:
 	btn.add_theme_color_override("font_pressed_color", ink)
 
 
+func _style_zodiac_chip(btn: Button, active: bool) -> void:
+	var bg: Color = Color("#E0F2FE") if active else COL_CLOUD_WHITE
+	var lip: Color = COL_TEAL_LIP if active else COL_LIP_WHITE
+	var ink: Color = COL_TEAL_LIP if active else COL_BODY_INK
+	var side: int = 3 if active else 2
+	var s_n: StyleBoxFlat = _make_flat_box(bg, 12, lip, 4 if active else 3, side)
+	if active:
+		s_n.border_color = COL_TEAL
+	s_n.content_margin_left = 4.0
+	s_n.content_margin_right = 4.0
+	s_n.content_margin_top = 4.0
+	s_n.content_margin_bottom = 4.0
+	var s_h: StyleBoxFlat = _make_flat_box(Color("#F0F9FF") if active else Color("#F1F5F9"), 12, lip, 4 if active else 3, side)
+	if active:
+		s_h.border_color = COL_TEAL
+	s_h.content_margin_left = 4.0
+	s_h.content_margin_right = 4.0
+	s_h.content_margin_top = 4.0
+	s_h.content_margin_bottom = 4.0
+	btn.add_theme_stylebox_override("normal", s_n)
+	btn.add_theme_stylebox_override("hover", s_h)
+	btn.add_theme_stylebox_override("pressed", s_n)
+	if _font_bold != null:
+		btn.add_theme_font_override("font", _font_bold)
+	btn.add_theme_font_size_override("font_size", 12)
+	btn.add_theme_color_override("font_color", ink)
+	btn.add_theme_color_override("font_hover_color", ink)
+	btn.add_theme_color_override("font_pressed_color", ink)
+
+
 func _build_workshop_modal() -> void:
 	var shell: Dictionary = _create_modal_shell(
 		"WorkshopModal", Vector2(880, 560),
@@ -2435,19 +2233,19 @@ func _build_prep_hud() -> void:
 	_prep_hint_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_prep_hint_label.offset_left = -280.0
 	_prep_hint_label.offset_right = 280.0
-	_prep_hint_label.offset_top = -222.0
-	_prep_hint_label.offset_bottom = -188.0
+	_prep_hint_label.offset_top = -256.0
+	_prep_hint_label.offset_bottom = -222.0
 	_prep_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_prep_hint_label.label_settings = _make_outlined_settings(true, 18, COL_CLOUD_WHITE, 6, 3, Vector2(0, 2))
+	_prep_hint_label.label_settings = _make_outlined_settings(true, 19, COL_CLOUD_WHITE, 6, 3, Vector2(0, 2))
 	_prep_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_phase_prep.add_child(_prep_hint_label)
 
 	# Bottom-center 3-slot Orcs Must Die! floating trap hotbar
 	var bot_wrap: VBoxContainer = VBoxContainer.new()
 	bot_wrap.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	bot_wrap.offset_left = -280.0
-	bot_wrap.offset_right = 280.0
-	bot_wrap.offset_top = -176.0
+	bot_wrap.offset_left = -296.0
+	bot_wrap.offset_right = 296.0
+	bot_wrap.offset_top = -214.0
 	bot_wrap.offset_bottom = -14.0
 	bot_wrap.add_theme_constant_override("separation", 10)
 	bot_wrap.alignment = BoxContainer.ALIGNMENT_END
@@ -2469,13 +2267,13 @@ func _build_prep_hud() -> void:
 
 	for i: int in range(3):
 		var slot_root: Control = Control.new()
-		slot_root.custom_minimum_size = Vector2(158, 118)
+		slot_root.custom_minimum_size = Vector2(168, 138)
 		slot_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hotbar.add_child(slot_root)
 
 		var glow: Panel = Panel.new()
 		glow.position = Vector2(-5, -5)
-		glow.size = Vector2(168, 120)
+		glow.size = Vector2(178, 138)
 		var g_sb: StyleBoxFlat = StyleBoxFlat.new()
 		g_sb.bg_color = Color(0.07, 0.72, 0.84, 0.30)
 		g_sb.set_corner_radius_all(22)
@@ -2488,8 +2286,8 @@ func _build_prep_hud() -> void:
 		_prep_slot_glows.append(glow)
 
 		var tile: PanelContainer = PanelContainer.new()
-		tile.position = Vector2(0, 8)
-		tile.size = Vector2(158, 108)
+		tile.position = Vector2(0, 7)
+		tile.size = Vector2(168, 130)
 		tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var cap_idx: int = i
 		tile.gui_input.connect(func(ev: InputEvent) -> void:
@@ -2504,7 +2302,7 @@ func _build_prep_hud() -> void:
 		_prep_slot_panels.append(tile)
 
 		var tv: VBoxContainer = VBoxContainer.new()
-		tv.add_theme_constant_override("separation", 3)
+		tv.add_theme_constant_override("separation", 1)
 		tv.alignment = BoxContainer.ALIGNMENT_CENTER
 		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tile.add_child(tv)
@@ -2526,7 +2324,7 @@ func _build_prep_hud() -> void:
 
 		var icon_center: CenterContainer = CenterContainer.new()
 		icon_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var ico: _TrapIcon = _TrapIcon.new()
+		var ico: TextureRect = _make_icon_rect(_get_trap_icon_path("spring_flipper"), Vector2(88, 72))
 		icon_center.add_child(ico)
 		tv.add_child(icon_center)
 		_prep_slot_icons.append(ico)
@@ -2630,7 +2428,7 @@ func _build_race_hud() -> void:
 	rc_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rank_card.add_child(rc_hb)
 
-	_race_rank_crown = _MiniCrown.new()
+	_race_rank_crown = _make_icon_rect(_get_award_icon_path("award.champion"), Vector2(26, 26))
 	rc_hb.add_child(_race_rank_crown)
 
 	_race_rank_label = Label.new()
@@ -2763,84 +2561,111 @@ func _build_results_view() -> void:
 	_phase_results = Control.new()
 	_phase_results.name = "ResultsView"
 	_phase_results.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_phase_results.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_phase_results.visible = false
 	_root.add_child(_phase_results)
 
-	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_phase_results.add_child(center)
-
-	var card: PanelContainer = PanelContainer.new()
-	card.custom_minimum_size = Vector2(960, 560)
-	var c_sb: StyleBoxFlat = _make_flat_box(COL_CLOUD_WHITE, 24, COL_LIP_WHITE, 10, 2)
-	c_sb.border_width_top = 0
-	c_sb.content_margin_left = 0.0
-	c_sb.content_margin_right = 0.0
-	c_sb.content_margin_top = 0.0
-	c_sb.content_margin_bottom = 10.0
-	card.add_theme_stylebox_override("panel", c_sb)
-	center.add_child(card)
-
-	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 0)
-	card.add_child(vbox)
-
-	_results_ribbon = PanelContainer.new()
-	vbox.add_child(_results_ribbon)
-	var rh: HBoxContainer = HBoxContainer.new()
-	rh.alignment = BoxContainer.ALIGNMENT_CENTER
-	rh.add_theme_constant_override("separation", 16)
-	_results_ribbon.add_child(rh)
+	# Upper 56% stays completely open & clear to showcase Top 3 dancers on the 3D Victory Podium!
+	var top_header: VBoxContainer = VBoxContainer.new()
+	top_header.name = "PodiumSkyHeader"
+	top_header.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	top_header.offset_left = -360.0
+	top_header.offset_right = 360.0
+	top_header.offset_top = 12.0
+	top_header.offset_bottom = 110.0
+	top_header.add_theme_constant_override("separation", 6)
+	top_header.alignment = BoxContainer.ALIGNMENT_BEGIN
+	top_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_phase_results.add_child(top_header)
 
 	_results_title_label = Label.new()
-	_results_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_font(_results_title_label, true, 26, COL_NAVY_INK)
-	rh.add_child(_results_title_label)
+	_results_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_results_title_label.label_settings = _make_outlined_settings(true, 40, COL_YELLOW, 10, 7, Vector2(0, 4))
+	top_header.add_child(_results_title_label)
 
+	var pill_row: HBoxContainer = HBoxContainer.new()
+	pill_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	pill_row.add_theme_constant_override("separation", 10)
+	pill_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_header.add_child(pill_row)
+
+	_results_ribbon = PanelContainer.new()
+	_results_ribbon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_results_sub_label = Label.new()
-	_apply_font(_results_sub_label, true, 16, COL_NAVY_INK)
-	rh.add_child(_results_sub_label)
+	_apply_font(_results_sub_label, true, 15, Color.WHITE)
+	_results_ribbon.add_child(_results_sub_label)
+	pill_row.add_child(_results_ribbon)
 
-	var body: MarginContainer = MarginContainer.new()
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("margin_left", 26)
-	body.add_theme_constant_override("margin_right", 26)
-	body.add_theme_constant_override("margin_top", 12)
-	body.add_theme_constant_override("margin_bottom", 12)
-	vbox.add_child(body)
+	_results_twist_pill = PanelContainer.new()
+	_results_twist_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var twp_sb: StyleBoxFlat = _make_flat_box(Color(1.0, 0.30, 0.31, 0.92), 14, COL_CORAL_LIP, 3, 0)
+	twp_sb.content_margin_left = 14.0
+	twp_sb.content_margin_right = 14.0
+	twp_sb.content_margin_top = 4.0
+	twp_sb.content_margin_bottom = 5.0
+	_results_twist_pill.add_theme_stylebox_override("panel", twp_sb)
+	_results_twist_pill.visible = false
+	_results_next_twist_label = Label.new()
+	_apply_font(_results_next_twist_label, true, 15, Color.WHITE)
+	_results_twist_pill.add_child(_results_next_twist_label)
+	pill_row.add_child(_results_twist_pill)
 
-	var bv: VBoxContainer = VBoxContainer.new()
-	bv.add_theme_constant_override("separation", 12)
-	body.add_child(bv)
+	# Bottom ~38% frosted icy-white floating podium tray (leaves huge open 3D Victory Podium window!)
+	var tray: PanelContainer = PanelContainer.new()
+	tray.name = "PodiumResultsTray"
+	tray.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	tray.offset_left = 34.0
+	tray.offset_right = -34.0
+	tray.offset_top = -278.0
+	tray.offset_bottom = -14.0
+	tray.clip_contents = false
+	var t_sb: StyleBoxFlat = _make_flat_box(Color(1.0, 1.0, 1.0, 0.90), 24, COL_LIP_WHITE, 8, 2)
+	t_sb.content_margin_left = 20.0
+	t_sb.content_margin_right = 20.0
+	t_sb.content_margin_top = 14.0
+	t_sb.content_margin_bottom = 12.0
+	tray.add_theme_stylebox_override("panel", t_sb)
+	_phase_results.add_child(tray)
 
+	var split: HBoxContainer = HBoxContainer.new()
+	split.add_theme_constant_override("separation", 22)
+	split.clip_contents = false
+	tray.add_child(split)
+
+	# Left half: compact horizontal 6-row standings list
 	_results_standings_vbox = VBoxContainer.new()
-	_results_standings_vbox.add_theme_constant_override("separation", 6)
-	_results_standings_vbox.custom_minimum_size = Vector2(0, 210)
-	bv.add_child(_results_standings_vbox)
+	_results_standings_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_results_standings_vbox.size_flags_stretch_ratio = 0.94
+	_results_standings_vbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_results_standings_vbox.add_theme_constant_override("separation", 5)
+	split.add_child(_results_standings_vbox)
+
+	# Right half: 4 proud 3D trophy medallions + bottom-right clean action buttons
+	var right_col: VBoxContainer = VBoxContainer.new()
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.size_flags_stretch_ratio = 1.06
+	right_col.add_theme_constant_override("separation", 14)
+	right_col.clip_contents = false
+	split.add_child(right_col)
 
 	_results_awards_hbox = HBoxContainer.new()
-	_results_awards_hbox.add_theme_constant_override("separation", 14)
-	_results_awards_hbox.custom_minimum_size = Vector2(0, 128)
-	bv.add_child(_results_awards_hbox)
-
-	_results_next_twist_label = Label.new()
-	_results_next_twist_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_apply_font(_results_next_twist_label, true, 17, COL_CORAL)
-	_results_next_twist_label.visible = false
-	bv.add_child(_results_next_twist_label)
+	_results_awards_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_results_awards_hbox.add_theme_constant_override("separation", 12)
+	_results_awards_hbox.clip_contents = false
+	right_col.add_child(_results_awards_hbox)
 
 	var footer: HBoxContainer = HBoxContainer.new()
-	footer.alignment = BoxContainer.ALIGNMENT_CENTER
-	footer.add_theme_constant_override("separation", 16)
-	bv.add_child(footer)
+	footer.alignment = BoxContainer.ALIGNMENT_END
+	footer.add_theme_constant_override("separation", 12)
+	right_col.add_child(footer)
 
-	_results_btn_title = _make_chunky_btn("", "white", Vector2(210, 50), 18, 16)
+	_results_btn_title = _make_chunky_btn("", "white", Vector2(180, 48), 18, 16)
 	_results_btn_title.pressed.connect(func() -> void:
 		return_to_title_requested.emit()
 	)
 	footer.add_child(_results_btn_title)
 
-	_results_btn_primary = _make_chunky_btn("", "coral", Vector2(230, 52), 20, 16)
+	_results_btn_primary = _make_chunky_btn("", "coral", Vector2(210, 50), 19, 16)
 	_results_btn_primary.pressed.connect(func() -> void:
 		if _phase == "cup_end":
 			rematch_requested.emit()
@@ -2934,8 +2759,7 @@ func _update_scrim() -> void:
 		if m != null and m.visible:
 			any_modal = true
 			break
-	if _phase_results != null and _phase_results.visible:
-		any_modal = true
+	# Keep scrim OFF on Live 3D Victory Podium (heat_results / cup_end) so upper sky & dancers sparkle clear!
 	if _scrim != null:
 		_scrim.visible = any_modal
 	# Keep title logo/buttons cleanly hidden while a modal covers the title screen
@@ -3427,9 +3251,19 @@ func _refresh_lobby_view() -> void:
 		hb.alignment = BoxContainer.ALIGNMENT_CENTER
 		card.add_child(hb)
 
-		var av: _ZodiacAvatar = _ZodiacAvatar.new()
-		av.configure(e_head, e_col)
-		hb.add_child(av)
+		var av_bg: PanelContainer = PanelContainer.new()
+		av_bg.custom_minimum_size = Vector2(52, 52)
+		av_bg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var av_sb: StyleBoxFlat = _make_flat_box(e_col.lightened(0.68), 12, e_col.darkened(0.18), 3, 2)
+		av_sb.border_color = e_col
+		av_sb.content_margin_left = 1.0
+		av_sb.content_margin_right = 1.0
+		av_sb.content_margin_top = 1.0
+		av_sb.content_margin_bottom = 1.0
+		av_bg.add_theme_stylebox_override("panel", av_sb)
+		var av_ico: TextureRect = _make_icon_rect(_get_zodiac_icon_path(e_head), Vector2(48, 48))
+		av_bg.add_child(av_ico)
+		hb.add_child(av_bg)
 
 		var tv: VBoxContainer = VBoxContainer.new()
 		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3465,7 +3299,7 @@ func _refresh_lobby_view() -> void:
 	# Cosmetic picker selection visuals
 	for hid: String in ZODIAC_HEADS:
 		if _lobby_head_btns.has(hid):
-			_style_chip(_lobby_head_btns[hid] as Button, hid == cur_h)
+			_style_zodiac_chip(_lobby_head_btns[hid] as Button, hid == cur_h)
 	for bid: String in BACK_ITEMS:
 		if _lobby_back_btns.has(bid):
 			_style_chip(_lobby_back_btns[bid] as Button, bid == cur_b)
@@ -3682,7 +3516,7 @@ func _refresh_prep_visuals() -> void:
 	_prep_hint_label.text = _last_prep_hint
 	_prep_hint_label.visible = not _last_prep_hint.strip_edges().is_empty()
 	_prep_hint_label.label_settings = _make_outlined_settings(
-		true, 17, COL_TEAL if _last_prep_valid else COL_CORAL, 6, 3, Vector2(0, 2)
+		true, 19, COL_TEAL if _last_prep_valid else COL_CORAL, 6, 3, Vector2(0, 2)
 	)
 
 	var page_count: int = maxi(1, int(ceil(float(_prep_traps.size()) / 3.0)))
@@ -3717,7 +3551,7 @@ func _refresh_prep_visuals() -> void:
 		var sel: bool = (trap_idx == _prep_selected_idx)
 		glow.visible = sel
 		glow.position = Vector2(-5, -8 if sel else 3)
-		tile.position = Vector2(0, -2 if sel else 8)
+		tile.position = Vector2(0, -1 if sel else 9)
 		var t_sb: StyleBoxFlat = _make_flat_box(
 			COL_CLOUD_WHITE, 18,
 			COL_TEAL_LIP if sel else COL_LIP_WHITE,
@@ -3726,13 +3560,13 @@ func _refresh_prep_visuals() -> void:
 		)
 		if sel:
 			t_sb.border_color = COL_TEAL
-		t_sb.content_margin_left = 10.0
-		t_sb.content_margin_right = 10.0
-		t_sb.content_margin_top = 8.0
-		t_sb.content_margin_bottom = 10.0
+		t_sb.content_margin_left = 8.0
+		t_sb.content_margin_right = 8.0
+		t_sb.content_margin_top = 5.0
+		t_sb.content_margin_bottom = 6.0
 		tile.add_theme_stylebox_override("panel", t_sb)
 
-		_prep_slot_icons[i].set_trap_id(tid)
+		_prep_slot_icons[i].texture = _load_tex_safe(_get_trap_icon_path(tid))
 		_prep_slot_names[i].text = _loc("trap.%s.short" % tid)
 		_prep_slot_surfaces[i].text = _loc("trap.surface." + surface)
 		var surf_col: Color = Color("#E0F2FE") if surface == "floor" else (Color("#FCE7F3") if surface == "wall" else Color("#FEF3C7"))
@@ -3802,22 +3636,17 @@ func _clear_feed() -> void:
 # --- Results & Awards ---
 
 func _refresh_results_screen(is_cup_end: bool) -> void:
-	var r_bg: Color = COL_YELLOW if is_cup_end else COL_TEAL
-	var r_lip: Color = COL_YELLOW_LIP if is_cup_end else COL_TEAL_LIP
-	var r_ink: Color = COL_NAVY_INK if is_cup_end else Color.WHITE
-	var r_sb: StyleBoxFlat = StyleBoxFlat.new()
-	r_sb.bg_color = r_bg
-	r_sb.corner_radius_top_left = 22
-	r_sb.corner_radius_top_right = 22
-	r_sb.border_width_bottom = 5
-	r_sb.border_color = r_lip
-	r_sb.content_margin_left = 26.0
-	r_sb.content_margin_right = 26.0
-	r_sb.content_margin_top = 12.0
-	r_sb.content_margin_bottom = 14.0
-	_results_ribbon.add_theme_stylebox_override("panel", r_sb)
-	_apply_font(_results_title_label, true, 28, r_ink)
-	_apply_font(_results_sub_label, true, 16, r_ink)
+	# Floating outlined open-sky header + compact sky-blue pill
+	_results_title_label.label_settings = _make_outlined_settings(
+		true, 40, COL_YELLOW if is_cup_end else COL_CLOUD_WHITE, 10, 7, Vector2(0, 4)
+	)
+	var pill_sb: StyleBoxFlat = _make_flat_box(Color(0.11, 0.59, 0.89, 0.88), 14, Color("#146AA3"), 3, 0)
+	pill_sb.content_margin_left = 14.0
+	pill_sb.content_margin_right = 14.0
+	pill_sb.content_margin_top = 4.0
+	pill_sb.content_margin_bottom = 5.0
+	_results_ribbon.add_theme_stylebox_override("panel", pill_sb)
+	_apply_font(_results_sub_label, true, 15, Color.WHITE)
 
 	var ms: Node = get_node_or_null("/root/MatchState")
 	var standings: Array = []
@@ -3865,42 +3694,45 @@ func _refresh_results_screen(is_cup_end: bool) -> void:
 		var col: Color = Color.from_string(str(p.get("color_hex", "#12B8D6")), COL_TEAL)
 		var score_val: int = int(p.get("score", 0))
 		var row_card: PanelContainer = PanelContainer.new()
-		var rc_sb: StyleBoxFlat = _make_flat_box(COL_CLOUD_SUB, 12, COL_BORDER_SOFT, 3, 2)
-		rc_sb.content_margin_left = 14.0
-		rc_sb.content_margin_right = 14.0
-		rc_sb.content_margin_top = 4.0
-		rc_sb.content_margin_bottom = 5.0
+		row_card.custom_minimum_size = Vector2(0, 35)
+		var row_bg: Color = Color("#FFFBEB") if idx == 0 else Color(0.95, 0.98, 1.0, 0.80)
+		var row_lip: Color = Color("#F59E0B") if idx == 0 else Color("#E2E8F0")
+		var rc_sb: StyleBoxFlat = _make_flat_box(row_bg, 11, row_lip, 3 if idx == 0 else 2, 1 if idx == 0 else 0)
+		rc_sb.content_margin_left = 10.0
+		rc_sb.content_margin_right = 12.0
+		rc_sb.content_margin_top = 3.0
+		rc_sb.content_margin_bottom = 4.0
 		row_card.add_theme_stylebox_override("panel", rc_sb)
 
 		var hb: HBoxContainer = HBoxContainer.new()
-		hb.add_theme_constant_override("separation", 12)
+		hb.add_theme_constant_override("separation", 10)
 		hb.alignment = BoxContainer.ALIGNMENT_CENTER
 		row_card.add_child(hb)
 
 		var rk_wrap: HBoxContainer = HBoxContainer.new()
-		rk_wrap.custom_minimum_size = Vector2(56, 22)
+		rk_wrap.custom_minimum_size = Vector2(44, 24)
 		rk_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
-		rk_wrap.add_theme_constant_override("separation", 4)
+		rk_wrap.add_theme_constant_override("separation", 3)
 		if idx == 0:
-			var mc: _MiniCrown = _MiniCrown.new()
+			var mc: TextureRect = _make_icon_rect(_get_award_icon_path("award.champion"), Vector2(26, 26))
 			rk_wrap.add_child(mc)
 		var rk_lbl: Label = Label.new()
 		rk_lbl.text = str(idx + 1)
-		_apply_font(rk_lbl, true, 17, COL_NAVY_INK)
+		_apply_font(rk_lbl, true, 16, COL_NAVY_INK)
 		rk_wrap.add_child(rk_lbl)
 		hb.add_child(rk_wrap)
 
 		var dot: Panel = Panel.new()
-		dot.custom_minimum_size = Vector2(18, 18)
+		dot.custom_minimum_size = Vector2(16, 16)
 		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		dot.add_theme_stylebox_override("panel", _make_flat_box(col, 9, COL_NAVY_INK, 2, 2))
+		dot.add_theme_stylebox_override("panel", _make_flat_box(col, 8, COL_NAVY_INK, 2, 2))
 		hb.add_child(dot)
 
 		var nm: Label = Label.new()
 		nm.text = str(p.get("name", ""))
-		nm.custom_minimum_size = Vector2(124, 0)
+		nm.custom_minimum_size = Vector2(92, 0)
 		nm.clip_text = true
-		_apply_font(nm, true, 17, COL_NAVY_INK)
+		_apply_font(nm, true, 15, COL_NAVY_INK)
 		hb.add_child(nm)
 
 		var bar: ProgressBar = ProgressBar.new()
@@ -3908,32 +3740,32 @@ func _refresh_results_screen(is_cup_end: bool) -> void:
 		bar.min_value = 0.0
 		bar.max_value = float(max_score)
 		bar.value = float(score_val)
-		bar.custom_minimum_size = Vector2(0, 20)
+		bar.custom_minimum_size = Vector2(80, 14)
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var b_bg: StyleBoxFlat = _make_flat_box(COL_SLATE, 10, COL_SLATE, 0, 0)
-		var b_fg: StyleBoxFlat = _make_flat_box(col, 10, col.darkened(0.22), 3, 0)
+		var b_bg: StyleBoxFlat = _make_flat_box(COL_SLATE, 7, COL_SLATE, 0, 0)
+		var b_fg: StyleBoxFlat = _make_flat_box(col, 7, col.darkened(0.22), 2, 0)
 		bar.add_theme_stylebox_override("background", b_bg)
 		bar.add_theme_stylebox_override("fill", b_fg)
 		hb.add_child(bar)
 
 		var pts_lbl: Label = Label.new()
 		pts_lbl.text = "%d %s" % [score_val, _loc("common.points_unit")]
-		pts_lbl.custom_minimum_size = Vector2(96, 0)
+		pts_lbl.custom_minimum_size = Vector2(72, 0)
 		pts_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_apply_font(pts_lbl, true, 17, COL_NAVY_INK)
+		_apply_font(pts_lbl, true, 15, COL_NAVY_INK)
 		hb.add_child(pts_lbl)
 
 		var ko_lbl: Label = Label.new()
 		ko_lbl.text = "%s %d" % [_loc("ui.heat_results.col_ko"), int(p.get("takedowns", 0))]
-		ko_lbl.custom_minimum_size = Vector2(74, 0)
+		ko_lbl.custom_minimum_size = Vector2(56, 0)
 		ko_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_apply_font(ko_lbl, false, 14, COL_MUTED_INK)
+		_apply_font(ko_lbl, true, 13, Color("#475569"))
 		hb.add_child(ko_lbl)
 
 		_results_standings_vbox.add_child(row_card)
 
-	# 4 Award Cards
+	# 4 Vibrant Compact 3D Trophy Award Medallions (glossy PNG floats proud over colored rounded tile!)
 	for ch2: Node in _results_awards_hbox.get_children():
 		_results_awards_hbox.remove_child(ch2)
 		ch2.queue_free()
@@ -3949,56 +3781,87 @@ func _refresh_results_screen(is_cup_end: bool) -> void:
 
 	for aw: Dictionary in picked_awards:
 		var aw_id: String = str(aw.get("id", "award.champion"))
-		var aw_col: Color = COL_YELLOW if aw_id == "award.champion" else (
-			COL_CORAL if aw_id == "award.top_trapper" else (
-				COL_TEAL if aw_id == "award.combo_master" else Color("#FF7A1A")
-			)
-		)
+		var tile_bg: Color = Color("#FEF3C7")
+		var tile_rim: Color = Color("#F59E0B")
+		var tile_lip: Color = Color("#D97706")
+		match aw_id:
+			"award.top_trapper":
+				tile_bg = Color("#FFE4E6")
+				tile_rim = Color("#FB7185")
+				tile_lip = Color("#E11D48")
+			"award.combo_master":
+				tile_bg = Color("#E0F2FE")
+				tile_rim = Color("#22D3EE")
+				tile_lip = Color("#0891B2")
+			"award.self_trap":
+				tile_bg = Color("#FFEDD5")
+				tile_rim = Color("#FB923C")
+				tile_lip = Color("#EA580C")
+
+		var slot: Control = Control.new()
+		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		slot.custom_minimum_size = Vector2(126, 162)
+		slot.clip_contents = false
+
 		var acard: PanelContainer = PanelContainer.new()
-		acard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var a_sb: StyleBoxFlat = _make_flat_box(COL_CLOUD_WHITE, 18, aw_col.darkened(0.24), 6, 2)
-		a_sb.border_color = aw_col
-		a_sb.content_margin_left = 10.0
-		a_sb.content_margin_right = 10.0
-		a_sb.content_margin_top = 12.0
-		a_sb.content_margin_bottom = 12.0
+		acard.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		acard.offset_top = 20.0
+		var a_sb: StyleBoxFlat = _make_flat_box(tile_bg, 18, tile_lip, 6, 2)
+		a_sb.border_color = tile_rim
+		a_sb.content_margin_left = 8.0
+		a_sb.content_margin_right = 8.0
+		a_sb.content_margin_top = 68.0
+		a_sb.content_margin_bottom = 10.0
 		acard.add_theme_stylebox_override("panel", a_sb)
+		slot.add_child(acard)
 
 		var avb: VBoxContainer = VBoxContainer.new()
-		avb.alignment = BoxContainer.ALIGNMENT_CENTER
-		avb.add_theme_constant_override("separation", 6)
+		avb.alignment = BoxContainer.ALIGNMENT_END
+		avb.add_theme_constant_override("separation", 2)
 		acard.add_child(avb)
-
-		var ico_cc: CenterContainer = CenterContainer.new()
-		var ai: _AwardIcon = _AwardIcon.new()
-		ai.set_award_id(aw_id)
-		ico_cc.add_child(ai)
-		avb.add_child(ico_cc)
 
 		var ttl: Label = Label.new()
 		ttl.text = _loc(str(aw.get("title_key", aw_id)))
 		ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_apply_font(ttl, true, 16, COL_NAVY_INK)
+		ttl.clip_text = true
+		_apply_font(ttl, true, 14, Color("#334155"))
 		avb.add_child(ttl)
 
+		var raw_win_col: Color = Color.from_string(str(aw.get("color_hex", "#182B49")), COL_NAVY_INK)
+		var win_col: Color = raw_win_col.darkened(0.32) if raw_win_col.get_luminance() > 0.65 else raw_win_col
 		var winner: Label = Label.new()
 		winner.text = str(aw.get("player_name", "-"))
 		winner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_apply_font(winner, true, 19, Color.from_string(str(aw.get("color_hex", "#182B49")), COL_NAVY_INK))
+		winner.clip_text = true
+		_apply_font(winner, true, 19, win_col)
 		avb.add_child(winner)
 
 		var stat_lbl: Label = Label.new()
 		var unit: String = _loc("common.points_unit") if aw_id == "award.champion" else "x"
 		stat_lbl.text = "%d %s" % [int(aw.get("value", 0)), unit]
 		stat_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_apply_font(stat_lbl, false, 14, COL_MUTED_INK)
+		_apply_font(stat_lbl, true, 14, Color("#475569"))
 		avb.add_child(stat_lbl)
 
-		_results_awards_hbox.add_child(acard)
+		# Real glossy Cycles 3D trophy PNG centered boldly atop the colored medallion tile!
+		var trophy_rect: TextureRect = _make_icon_rect(_get_award_icon_path(aw_id), Vector2(104, 104))
+		trophy_rect.anchor_left = 0.5
+		trophy_rect.anchor_right = 0.5
+		trophy_rect.offset_left = -52.0
+		trophy_rect.offset_right = 52.0
+		trophy_rect.offset_top = -18.0
+		trophy_rect.offset_bottom = 86.0
+		slot.add_child(trophy_rect)
+
+		_results_awards_hbox.add_child(slot)
 
 	_results_awards_hbox.visible = not picked_awards.is_empty()
-	_results_next_twist_label.visible = (not is_cup_end and not upcoming_twist.is_empty())
-	if _results_next_twist_label.visible:
+	var show_twist: bool = (not is_cup_end and not upcoming_twist.is_empty())
+	if _results_twist_pill != null:
+		_results_twist_pill.visible = show_twist
+	_results_next_twist_label.visible = show_twist
+	if show_twist:
 		_results_next_twist_label.text = _loc("ui.heat_results.next_twist", {
 			"twist": _loc("twist.%s.name" % upcoming_twist),
 		})

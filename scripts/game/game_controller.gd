@@ -15,6 +15,10 @@ const RACE_DURATION_SEC: float = 90.0
 const POST_FIRST_FINISH_SEC: float = 25.0
 const RAYCAST_RANGE_M: float = 18.0
 const NET_STATE_HZ: float = 15.0
+const CAM_RACE_BASE_FOV: float = 62.0
+const CAM_RACE_BOOST_FOV: float = 72.0
+const CAM_PREP_FOV: float = 58.0
+const HITSTOP_DURATION_SEC: float = 0.040
 
 const DEFAULT_SOLO_COUNT: int = 4
 const TITLE_SHOWCASE_RACERS: Array[Dictionary] = [
@@ -66,7 +70,13 @@ var _cam_yaw: float = 0.0
 var _cam_pitch: float = -0.34
 var _cam_dist: float = 7.8
 var _cam_shake: float = 0.0
+var _cam_vel: Vector3 = Vector3.ZERO
+var _cam_land_dip: float = 0.0
+var _cam_land_dip_vel: float = 0.0
+var _hitstop_timer: float = 0.0
+var _bump_sfx_cd: float = 0.0
 var _title_anim_time: float = 0.0
+var _podium_anim_time: float = 0.0
 var _is_capture_mode: bool = false
 var _is_paused: bool = false
 var _place_cooldown: float = 0.0
@@ -206,19 +216,30 @@ func _on_network_disconnected(reason: String) -> void:
 func _on_takedown_scored(ev: Dictionary) -> void:
 	var text: String = str(ev.get("text", ""))
 	var ev_type: String = str(ev.get("type", "direct"))
+	var involves_local: bool = (
+		str(ev.get("attacker_id", "")) == _local_player_id
+		or str(ev.get("finisher_id", "")) == _local_player_id
+		or str(ev.get("victim_id", "")) == _local_player_id
+	)
 	var accent: Color = Color("#00C2B8")
 	if ev_type == "combo":
 		accent = Color("#FF4F87")
 		_play_sfx("play_combo_fanfare", 1.8)
 		_add_screen_shake(0.32)
+		if involves_local:
+			_trigger_hitstop(HITSTOP_DURATION_SEC)
 	elif ev_type == "self_trap":
 		accent = Color("#FF7A1A")
 		_play_sfx("play_self_trap_bonk")
 		_add_screen_shake(0.22)
+		if involves_local:
+			_trigger_hitstop(HITSTOP_DURATION_SEC)
 	elif ev_type == "direct":
 		accent = Color("#00C2B8")
 		_play_sfx("play_takedown_ding")
 		_add_screen_shake(0.24)
+		if involves_local:
+			_trigger_hitstop(HITSTOP_DURATION_SEC)
 	elif ev_type == "assist":
 		accent = Color("#7C3AED")
 		_play_sfx("play_takedown_ding")
@@ -328,12 +349,19 @@ func _on_hud_rematch() -> void:
 	for pv: Variant in old_players:
 		if typeof(pv) == TYPE_DICTIONARY:
 			pdefs.append((pv as Dictionary).duplicate(true))
-	_start_new_cup(
-		pdefs,
-		str(ms.get("course_id")),
-		int(ms.get("heats_count")),
-		bool(ms.get("twists_enabled"))
-	)
+	var cid: String = str(ms.get("course_id"))
+	var hcnt: int = int(ms.get("heats_count"))
+	var tw_en: bool = bool(ms.get("twists_enabled"))
+	var net: Node = get_node_or_null("/root/NetworkManager")
+	if net != null and bool(net.call("is_online")) and bool(net.call("is_authority")):
+		net.call("broadcast", {
+			"type": "CUP_INIT",
+			"players": pdefs,
+			"course_id": cid,
+			"heats_count": hcnt,
+			"twists_enabled": tw_en,
+		}, true)
+	_start_new_cup(pdefs, cid, hcnt, tw_en)
 
 
 func _on_hud_restart_cup() -> void:
@@ -471,6 +499,11 @@ func _enter_title_showcase() -> void:
 	_course.clear_capture_lock()
 	_course.configure_lane_width(6)
 	_course.set_prep_highlights_visible(false)
+	_course.set_podium_confetti_active(false)
+	_hitstop_timer = 0.0
+	_cam_vel = Vector3.ZERO
+	_cam_land_dip = 0.0
+	_cam_land_dip_vel = 0.0
 	_clear_racers()
 
 	for i: int in range(TITLE_SHOWCASE_RACERS.size()):
@@ -507,9 +540,9 @@ func _pose_title_diorama(anim_t: float) -> void:
 			anim_t + float(i) * 0.7
 		)
 
-	# Upper-left sky completely clear and airy for floating Logo & chunky buttons!
-	var cam_pos: Vector3 = Vector3(-13.5, 7.6, -5.0)
-	var look_at_pt: Vector3 = Vector3(1.8, 1.4, -22.5)
+	# Upper-left sky completely clear and airy for floating 3D Logo & chunky buttons!
+	var cam_pos: Vector3 = Vector3(-13.8, 7.9, -4.8)
+	var look_at_pt: Vector3 = Vector3(0.4, 2.05, -22.5)
 	_camera.fov = 52.0
 	_camera.global_position = cam_pos
 	_camera.look_at(look_at_pt, Vector3.UP)
@@ -518,6 +551,11 @@ func _pose_title_diorama(anim_t: float) -> void:
 func _enter_prep_phase() -> void:
 	_clear_capture_extras()
 	_course.clear_capture_lock()
+	_course.set_podium_confetti_active(false)
+	_hitstop_timer = 0.0
+	_cam_vel = Vector3.ZERO
+	_cam_land_dip = 0.0
+	_cam_land_dip_vel = 0.0
 	_phase_timer = PREP_DURATION_SEC
 	_last_tick_sec = -1
 	_active_sector_idx = 0
@@ -537,6 +575,8 @@ func _enter_prep_phase() -> void:
 	_cam_yaw = 0.0
 	_cam_pitch = -0.34
 	_cam_dist = 7.4
+	if _camera != null:
+		_camera.fov = CAM_PREP_FOV
 
 	_rebuild_blueprint_trap()
 	_refresh_prep_highlights()
@@ -550,6 +590,11 @@ func _enter_prep_phase() -> void:
 func _enter_race_phase() -> void:
 	_destroy_blueprint_trap()
 	_course.set_prep_highlights_visible(false)
+	_course.set_podium_confetti_active(false)
+	_hitstop_timer = 0.0
+	_cam_vel = Vector3.ZERO
+	_cam_land_dip = 0.0
+	_cam_land_dip_vel = 0.0
 	_auto_fill_remaining_local_traps()
 	_bot_prep_queue.clear()
 
@@ -570,6 +615,8 @@ func _enter_race_phase() -> void:
 	_cam_yaw = 0.0
 	_cam_pitch = -0.24
 	_cam_dist = 7.4
+	if _camera != null:
+		_camera.fov = CAM_RACE_BASE_FOV
 	_set_hud_phase("race")
 	_sync_mouse_capture()
 	_show_toast(_loc("ui.race.go"), 1.6)
@@ -580,9 +627,15 @@ func _enter_heat_results_phase() -> void:
 	_destroy_blueprint_trap()
 	_course.set_prep_highlights_visible(false)
 	_release_mouse_capture()
+	_hitstop_timer = 0.0
+	_podium_anim_time = 0.0
+	var lr: ToyRacer3D = _racer_by_id.get(_local_player_id) as ToyRacer3D
+	if lr != null:
+		lr.jump_held = false
 	var ms: Node = get_node_or_null("/root/MatchState")
 	if ms != null:
 		ms.call("finalize_heat")
+	_activate_victory_podium(0.0)
 	_set_hud_phase("heat_results")
 	_play_sfx("play_finish_fanfare")
 
@@ -591,8 +644,58 @@ func _enter_cup_end_phase() -> void:
 	_destroy_blueprint_trap()
 	_course.set_prep_highlights_visible(false)
 	_release_mouse_capture()
+	_hitstop_timer = 0.0
+	_podium_anim_time = 0.0
+	var lr: ToyRacer3D = _racer_by_id.get(_local_player_id) as ToyRacer3D
+	if lr != null:
+		lr.jump_held = false
+	_activate_victory_podium(0.0)
 	_set_hud_phase("cup_end")
 	_play_sfx("play_finish_fanfare")
+
+
+func _activate_victory_podium(anim_t: float) -> void:
+	if _course == null or _camera == null:
+		return
+	var spots: Array[Vector3] = _course.get_podium_spots()
+	var ordered: Array[ToyRacer3D] = _get_podium_ordered_racers()
+	var podium_modes: Array[String] = ["podium_1", "podium_2", "podium_3"]
+	var podium_yaws: Array[float] = [PI, PI + 0.16, PI - 0.16]
+	for i: int in range(ordered.size()):
+		var r: ToyRacer3D = ordered[i]
+		if r == null:
+			continue
+		if i < 3 and i < spots.size():
+			r.visible = true
+			r.set_badge_visible(true)
+			r.set_pose_override(spots[i], podium_yaws[i], podium_modes[i], anim_t + float(i) * 0.25)
+		else:
+			r.visible = false
+			r.set_badge_visible(false)
+	_course.set_podium_confetti_active(true)
+	var cam_pose: Dictionary = _course.get_podium_camera_pose()
+	_camera.fov = float(cam_pose.get("fov", 44.0))
+	_camera.global_position = cam_pose.get("pos", _camera.global_position) as Vector3
+	_camera.look_at(cam_pose.get("look_at", Vector3(0.0, 6.65, -172.0)) as Vector3, Vector3.UP)
+
+
+func _get_podium_ordered_racers() -> Array[ToyRacer3D]:
+	var out: Array[ToyRacer3D] = []
+	var used: Dictionary = {}
+	var ms: Node = get_node_or_null("/root/MatchState")
+	if ms != null and ms.has_method("get_standings"):
+		var st: Array = ms.call("get_standings") as Array
+		for entry_v: Variant in st:
+			if typeof(entry_v) == TYPE_DICTIONARY:
+				var pid: String = str((entry_v as Dictionary).get("id", ""))
+				var r: ToyRacer3D = _racer_by_id.get(pid) as ToyRacer3D
+				if r != null and not used.has(pid):
+					out.append(r)
+					used[pid] = true
+	for r: ToyRacer3D in _racers:
+		if r != null and not used.has(r.player_id):
+			out.append(r)
+	return out
 
 
 func _spawn_racers_from_match_state(show_badges: bool) -> void:
@@ -610,6 +713,8 @@ func _spawn_racers_from_match_state(show_badges: bool) -> void:
 		r.shove_requested.connect(_on_racer_shove_requested)
 		r.dive_performed.connect(_on_racer_dive_performed)
 		r.jumped.connect(_on_racer_jumped)
+		r.landed.connect(_on_racer_landed)
+		r.heavy_hit_received.connect(_on_racer_heavy_hit_received)
 		r.fell_into_void.connect(_on_racer_fell_into_void)
 		_racers_root.add_child(r)
 		_racers.append(r)
@@ -1027,12 +1132,20 @@ func _teleport_to_sector(idx: int) -> void:
 func _process(delta: float) -> void:
 	if _place_cooldown > 0.0:
 		_place_cooldown = maxf(0.0, _place_cooldown - delta)
+	if _bump_sfx_cd > 0.0:
+		_bump_sfx_cd = maxf(0.0, _bump_sfx_cd - delta)
+	if _hitstop_timer > 0.0:
+		_hitstop_timer = maxf(0.0, _hitstop_timer - delta)
 	if _is_capture_mode:
 		return
 	var phase: int = _get_phase()
 	if phase == MatchState.Phase.TITLE or phase == MatchState.Phase.ROOM_LOBBY:
 		_title_anim_time += delta
 		_pose_title_diorama(_title_anim_time)
+		return
+	if phase == MatchState.Phase.HEAT_RESULTS or phase == MatchState.Phase.CUP_END:
+		_podium_anim_time += delta
+		_activate_victory_podium(_podium_anim_time)
 		return
 	var net: Node = get_node_or_null("/root/NetworkManager")
 	var is_online: bool = net != null and bool(net.call("is_online"))
@@ -1049,8 +1162,9 @@ func _process(delta: float) -> void:
 		if _phase_timer <= 0.0:
 			_enter_race_phase()
 	elif phase == MatchState.Phase.RACE:
-		_phase_timer = maxf(0.0, _phase_timer - delta)
-		_race_elapsed += delta
+		if _hitstop_timer <= 0.0:
+			_phase_timer = maxf(0.0, _phase_timer - delta)
+			_race_elapsed += delta
 		_handle_countdown_tick()
 		_push_race_hud_update()
 		_poll_network_state_sync(delta)
@@ -1066,9 +1180,14 @@ func _physics_process(delta: float) -> void:
 	var net: Node = get_node_or_null("/root/NetworkManager")
 	var is_online: bool = net != null and bool(net.call("is_online"))
 	if _is_paused and not is_online:
+		var paused_lr: ToyRacer3D = _racer_by_id.get(_local_player_id) as ToyRacer3D
+		if paused_lr != null:
+			paused_lr.jump_held = false
 		return
 	var phase: int = _get_phase()
 	if phase != MatchState.Phase.PREP and phase != MatchState.Phase.RACE:
+		return
+	if _hitstop_timer > 0.0 and not is_online:
 		return
 
 	_drive_local_player_input()
@@ -1080,7 +1199,7 @@ func _physics_process(delta: float) -> void:
 		_course.tick_obstacles(delta, _racers, true)
 		for t: SurfaceTrap3D in _placed_traps:
 			t.tick_live_racers(delta, _racers, _race_elapsed, true)
-		_resolve_racer_soft_bumps()
+		_resolve_racer_soft_bumps(delta)
 		_check_checkpoints_and_finish()
 	else:
 		for r: ToyRacer3D in _racers:
@@ -1094,6 +1213,7 @@ func _drive_local_player_input() -> void:
 		return
 	if _is_modal_blocking():
 		lr.move_wish = Vector3.ZERO
+		lr.jump_held = false
 		return
 	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var basis_y: Basis = Basis(Vector3.UP, _cam_yaw)
@@ -1110,6 +1230,7 @@ func _drive_local_player_input() -> void:
 	if ms != null and ms.has_method("get_effective_friction_mult"):
 		lr.global_friction_mult = float(ms.call("get_effective_friction_mult"))
 
+	lr.jump_held = Input.is_action_pressed("jump")
 	if Input.is_action_just_pressed("jump"):
 		lr.jump_just_pressed = true
 	if Input.is_action_just_pressed("dive"):
@@ -1122,7 +1243,14 @@ func _update_follow_camera(delta: float) -> void:
 	var lr: ToyRacer3D = _racer_by_id.get(_local_player_id) as ToyRacer3D
 	if lr == null or _camera == null:
 		return
-	var pivot: Vector3 = lr.global_position + Vector3(0.0, 1.55, 0.0)
+
+	# Spring-damped landing dip
+	var dt_c: float = minf(delta, 0.04)
+	var dip_accel: float = -_cam_land_dip * 90.0 - _cam_land_dip_vel * 13.0
+	_cam_land_dip_vel += dip_accel * dt_c
+	_cam_land_dip = clampf(_cam_land_dip + _cam_land_dip_vel * dt_c, -0.36, 0.12)
+
+	var pivot: Vector3 = lr.global_position + Vector3(0.0, 1.55 + _cam_land_dip, 0.0)
 	var rot_basis: Basis = Basis(Vector3.UP, _cam_yaw) * Basis(Vector3.RIGHT, _cam_pitch)
 	var cam_offset: Vector3 = rot_basis * Vector3(0.0, 0.0, _cam_dist)
 	var desired: Vector3 = pivot + cam_offset
@@ -1130,15 +1258,42 @@ func _update_follow_camera(delta: float) -> void:
 		desired.y = 1.0
 	if _course != null:
 		desired = _course.clamp_camera_clearance(desired)
+
+	# Spring-damped chase follow (snap cleanly on large respawn jumps)
+	var cur_pos: Vector3 = _camera.global_position
+	if cur_pos.distance_to(desired) > 14.0:
+		cur_pos = desired
+		_cam_vel = Vector3.ZERO
+	else:
+		var spring_acc: Vector3 = (desired - cur_pos) * 78.0 - _cam_vel * 16.5
+		_cam_vel += spring_acc * dt_c
+		cur_pos += _cam_vel * dt_c
+
+	var shake_off: Vector3 = Vector3.ZERO
 	if _cam_shake > 0.0:
-		_cam_shake = maxf(0.0, _cam_shake - delta * 1.4)
-		desired += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0.0) * _cam_shake * 0.25
-	_camera.global_position = _camera.global_position.lerp(desired, clampf(delta * 10.0, 0.0, 1.0))
+		_cam_shake = maxf(0.0, _cam_shake - delta * 1.65)
+		shake_off = Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * _cam_shake * 0.28
+
+	_camera.global_position = cur_pos + shake_off
 	_camera.look_at(pivot + Vector3(0.0, 0.35, 0.0), Vector3.UP)
 
+	# Dynamic FOV punch during Turbo Boost, Spring Launch, and Dive
+	var target_fov: float = CAM_PREP_FOV
+	if _get_phase() == MatchState.Phase.RACE:
+		target_fov = CAM_RACE_BASE_FOV
+		var h_spd: float = Vector2(lr.velocity.x, lr.velocity.z).length()
+		if lr.is_turbo_active() or h_spd > 11.5 or lr.velocity.y > 7.5:
+			target_fov = CAM_RACE_BOOST_FOV
+		elif lr.is_diving():
+			target_fov = CAM_RACE_BASE_FOV + 7.5
+		elif h_spd > 6.5:
+			target_fov = CAM_RACE_BASE_FOV + clampf((h_spd - 6.5) * 0.7, 0.0, 3.0)
+	_camera.fov = lerpf(_camera.fov, target_fov, clampf(delta * 6.5, 0.0, 1.0))
 
-func _resolve_racer_soft_bumps() -> void:
+
+func _resolve_racer_soft_bumps(delta: float) -> void:
 	var count: int = _racers.size()
+	var lr: ToyRacer3D = _racer_by_id.get(_local_player_id) as ToyRacer3D
 	for i: int in range(count):
 		var a: ToyRacer3D = _racers[i]
 		if a == null or a.is_respawning:
@@ -1147,14 +1302,18 @@ func _resolve_racer_soft_bumps() -> void:
 			var b: ToyRacer3D = _racers[j]
 			if b == null or b.is_respawning:
 				continue
-			if absf(a.global_position.y - b.global_position.y) > 1.1:
-				continue
-			var delta_xz: Vector3 = Vector3(b.global_position.x - a.global_position.x, 0.0, b.global_position.z - a.global_position.z)
-			var dist: float = delta_xz.length()
-			if dist > 0.001 and dist < 0.78:
-				var push: Vector3 = (delta_xz / dist) * (0.78 - dist) * 0.5
-				a.global_position -= push
-				b.global_position += push
+			if a.resolve_racer_bump(b, delta):
+				if _bump_sfx_cd <= 0.0:
+					var involves_local: bool = a.is_local_player or b.is_local_player
+					var near_local: bool = lr != null and (
+						a.global_position.distance_to(lr.global_position) < 7.5
+						or b.global_position.distance_to(lr.global_position) < 7.5
+					)
+					if involves_local or near_local:
+						_bump_sfx_cd = 0.18
+						_play_sfx("play_shove")
+						if involves_local:
+							_add_screen_shake(0.08)
 
 
 func _check_checkpoints_and_finish() -> void:
@@ -1198,6 +1357,17 @@ func _on_racer_jumped(racer: ToyRacer3D) -> void:
 		_play_sfx("play_jump")
 
 
+func _on_racer_landed(racer: ToyRacer3D, impact_speed: float) -> void:
+	if racer.is_local_player and impact_speed > 2.2:
+		_cam_land_dip_vel -= clampf(impact_speed * 0.16, 0.35, 1.85)
+
+
+func _on_racer_heavy_hit_received(racer: ToyRacer3D, magnitude: float) -> void:
+	if racer.is_local_player:
+		_add_screen_shake(clampf(magnitude * 0.018, 0.16, 0.34))
+		_trigger_hitstop(HITSTOP_DURATION_SEC)
+
+
 func _on_racer_dive_performed(racer: ToyRacer3D) -> void:
 	if racer.is_local_player:
 		_play_sfx("play_dive")
@@ -1208,14 +1378,20 @@ func _on_racer_shove_requested(attacker: ToyRacer3D, origin: Vector3, forward_di
 		_play_sfx("play_shove")
 	var ms: Node = get_node_or_null("/root/MatchState")
 	var kb_mult: float = float(ms.call("get_effective_knockback_mult")) if ms != null else 1.0
+	var connected_local: bool = false
 	for other: ToyRacer3D in _racers:
 		if other == attacker or other.is_respawning or other.race_finished:
 			continue
 		var rel: Vector3 = (other.global_position + Vector3(0.0, 0.7, 0.0)) - origin
 		if rel.length() <= ToyRacer3D.SHOVE_RANGE + 0.35 and rel.normalized().dot(forward_dir) >= 0.25:
 			other.apply_knockback(forward_dir * (10.5 * kb_mult) + Vector3(0.0, 4.2, 0.0), 0.32, true)
+			if attacker.is_local_player:
+				connected_local = true
 			if ms != null:
 				ms.call("record_shove_assist", other.player_id, attacker.player_id, _race_elapsed)
+	if connected_local:
+		_add_screen_shake(0.14)
+		_trigger_hitstop(HITSTOP_DURATION_SEC)
 
 
 func _on_racer_fell_into_void(racer: ToyRacer3D) -> void:
@@ -1375,6 +1551,15 @@ func _add_screen_shake(amt: float) -> void:
 	_cam_shake = minf(0.8, _cam_shake + amt)
 
 
+func _trigger_hitstop(duration_sec: float = HITSTOP_DURATION_SEC) -> void:
+	if _is_capture_mode or _is_paused:
+		return
+	var net: Node = get_node_or_null("/root/NetworkManager")
+	if net != null and bool(net.call("is_online")):
+		return
+	_hitstop_timer = maxf(_hitstop_timer, duration_sec)
+
+
 func _is_modal_blocking() -> bool:
 	if _hud != null and _hud.has_method("is_modal_blocking_input"):
 		return bool(_hud.call("is_modal_blocking_input"))
@@ -1441,6 +1626,7 @@ func setup_capture_pose(mode: String) -> void:
 	_clear_traps()
 	_destroy_blueprint_trap()
 	_course.configure_lane_width(6)
+	_course.set_podium_confetti_active(false)
 
 	var ms: Node = get_node_or_null("/root/MatchState")
 	var m: String = mode.strip_edges().to_lower()
@@ -1502,9 +1688,13 @@ func setup_capture_pose(mode: String) -> void:
 			_course.set_prep_highlights_visible(false)
 			_course.set_capture_obstacles(0.18, 0.25, 0.0, 0.8)
 			_racers[0].set_pose_override(Vector3(-0.9, 1.45, -27.2), 0.0, "jump", 0.4)
+			_racers[0].spawn_dust_puff(Vector3(-0.9, 0.14, -27.2), 5, 1.05)
 			_racers[1].set_pose_override(Vector3(1.8, 1.15, -28.4), -0.1, "jump", 0.9)
+			_racers[1].spawn_impact_ring(Vector3(1.8, 0.65, -28.4), Color("#FFD43B"))
 			_racers[2].set_pose_override(Vector3(-2.3, 0.0, -32.2), 0.08, "run", 1.2)
-			_racers[3].set_pose_override(Vector3(1.4, 0.18, -34.0), -0.05, "dive", 0.3)
+			_racers[2].spawn_dust_puff(Vector3(-2.3, 0.12, -31.7), 3, 0.72)
+			_racers[3].set_pose_override(Vector3(1.4, 0.08, -34.0), -0.05, "dive", 0.3)
+			_racers[3].spawn_dust_puff(Vector3(1.4, 0.14, -33.2), 6, 1.15)
 			_racers[4].set_pose_override(Vector3(-2.3, 0.96, -42.4), 0.0, "run", 0.5)
 			_racers[5].set_pose_override(Vector3(2.3, 1.05, -45.2), 0.05, "run", 1.7)
 			# Placed cleanly past the Z=-22 overhead gantry beam so the sweeper + dual seesaws are 100% unobstructed!
@@ -1542,11 +1732,16 @@ func setup_capture_pose(mode: String) -> void:
 				"surface": "floor", "socket_id": "f_-2_72", "rot_steps": 0,
 			})
 			_racers[0].set_pose_override(Vector3(-1.4, 0.0, -73.0), 0.18, "run", 0.6)
+			_racers[0].spawn_dust_puff(Vector3(-1.4, 0.12, -72.5), 3, 0.72)
 			_racers[1].set_pose_override(Vector3(0.4, 2.35, -76.6), -0.4, "launched", 0.8)
 			_racers[1].spawn_toy_burst(Vector3(0.4, 2.2, -76.6), 16)
+			_racers[1].spawn_impact_ring(Vector3(0.4, 2.1, -76.6), Color("#FFD43B"))
+			_racers[1].spawn_dust_puff(Vector3(0.0, 0.25, -76.0), 6, 1.2)
 			_racers[2].set_pose_override(Vector3(2.1, 0.9, -75.6), 0.6, "launched", 0.2)
+			_racers[2].spawn_impact_ring(Vector3(2.3, 1.0, -75.8), Color("#FF4F87"))
 			_racers[3].set_pose_override(Vector3(-2.1, 0.0, -79.2), 0.0, "run", 1.1)
-			_racers[4].set_pose_override(Vector3(2.5, 0.0, -81.0), -0.1, "dive", 0.4)
+			_racers[4].set_pose_override(Vector3(2.5, 0.08, -81.0), -0.1, "dive", 0.4)
+			_racers[4].spawn_dust_puff(Vector3(2.5, 0.14, -80.2), 5, 1.05)
 			_camera.fov = 54.0
 			_camera.global_position = Vector3(-3.3, 3.65, -68.9)
 			_camera.look_at(Vector3(0.85, 1.55, -77.6), Vector3.UP)
@@ -1600,19 +1795,23 @@ func setup_capture_pose(mode: String) -> void:
 			_spawn_qa_showcase_racers(6, true)
 			_course.set_prep_highlights_visible(false)
 			_course.set_capture_obstacles(0.0, 0.0, 0.0, 0.55)
-			var spots: Array[Vector3] = [
-				Vector3(0.0, 1.0, -136.5),
-				Vector3(-2.0, 1.0, -137.4),
-				Vector3(2.0, 1.0, -137.4),
-				Vector3(-3.4, 1.0, -139.0),
-				Vector3(3.4, 1.0, -139.0),
-				Vector3(0.0, 1.0, -139.6),
-			]
-			for i: int in range(mini(_racers.size(), spots.size())):
-				_racers[i].set_pose_override(spots[i], PI + (float(i) - 2.5) * 0.12, "cheer", float(i) * 0.6)
-			_camera.fov = 50.0
-			_camera.global_position = Vector3(-7.2, 4.4, -129.0)
-			_camera.look_at(Vector3(0.0, 2.1, -137.8), Vector3.UP)
+			var spots: Array[Vector3] = _course.get_podium_spots()
+			var p_modes: Array[String] = ["podium_1", "podium_2", "podium_3"]
+			var p_yaws: Array[float] = [PI, PI + 0.16, PI - 0.16]
+			var p_times: Array[float] = [0.02, 0.04, 0.14]
+			for i: int in range(_racers.size()):
+				if i < 3 and i < spots.size():
+					_racers[i].visible = true
+					_racers[i].set_badge_visible(true)
+					_racers[i].set_pose_override(spots[i], p_yaws[i], p_modes[i], p_times[i])
+				else:
+					_racers[i].visible = false
+					_racers[i].set_badge_visible(false)
+			_course.set_podium_confetti_active(true)
+			var cam_pose: Dictionary = _course.get_podium_camera_pose()
+			_camera.fov = float(cam_pose.get("fov", 46.0))
+			_camera.global_position = cam_pose.get("pos", Vector3(0.35, 7.85, -159.4)) as Vector3
+			_camera.look_at(cam_pose.get("look_at", Vector3(0.0, 6.72, -172.0)) as Vector3, Vector3.UP)
 
 		"pause_menu":
 			if ms != null:

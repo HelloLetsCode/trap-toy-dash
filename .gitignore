@@ -5,10 +5,12 @@
 export_presets.cfg
 .nomedia
 
-# Python / Blender caches
+# Python / Blender caches & temp renders
 __pycache__/
 *.pyc
 *.blend1
+tools/blender/_tmp_renders/
+assets/models/course/tile_floor_2x2_tile_*.png
 
 # Steam local dev token
 steam_appid.txt

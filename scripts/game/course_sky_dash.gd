@@ -5,6 +5,12 @@ extends Node3D
 ## and layer-8 OMD surface-snap trap sockets with Open Clearance Lane validation.
 
 const COURSE_MODEL_DIR: String = "res://assets/models/course"
+const TILE_IVORY_TEX_PATH: String = "res://assets/textures/tile_ivory_albedo.png"
+const TILE_SLATE_TEX_PATH: String = "res://assets/textures/tile_slate_albedo.png"
+const TILE_NORMAL_TEX_PATH: String = "res://assets/textures/tile_normal.png"
+const VINYL_SHADER_PATH: String = "res://shaders/fall_toy_vinyl.gdshader"
+const PODIUM_CENTER: Vector3 = Vector3(0.0, 6.0, -172.0)
+const CONFETTI_COUNT: int = 96
 const TRAP_SOCKET_LAYER_NUM: int = 8
 const TRAP_SOCKET_MASK: int = 1 << 7
 
@@ -29,10 +35,19 @@ var _pushers: Array[Dictionary] = []
 var _bumpers: Array[Dictionary] = []
 var _crown_mesh: Node3D = null
 var _clouds: Array[Dictionary] = []
+var _balloons: Array[Dictionary] = []
+var _pinwheels: Array[Dictionary] = []
+var _podium_root: Node3D = null
+var _confetti_mm_inst: MultiMeshInstance3D = null
+var _confetti_data: Array[Dictionary] = []
+var _podium_confetti_active: bool = false
 
 var _cached_scenes: Dictionary = {}
-var _tile_mat_ivory: StandardMaterial3D = null
-var _tile_mat_slate: StandardMaterial3D = null
+var _vinyl_shader: Shader = null
+var _vinyl_mat_cache: Dictionary = {}
+var _tile_mat_ivory: Material = null
+var _tile_mat_slate: Material = null
+var _tile_mat_mid_deck: StandardMaterial3D = null
 var _ramp_mat_cream: StandardMaterial3D = null
 var _ramp_mat_stripe: StandardMaterial3D = null
 var _navy_trim_mat: StandardMaterial3D = null
@@ -45,6 +60,8 @@ var _prep_highlights_on: bool = false
 var _capture_lock: bool = false
 var _anim_time: float = 0.0
 var _bumper_hit_cooldowns: Dictionary = {}
+var _sweeper_hit_cd: Dictionary = {}
+var _pusher_hit_cd: Dictionary = {}
 
 
 func _ready() -> void:
@@ -52,6 +69,7 @@ func _ready() -> void:
 	_build_lighting_and_sky()
 	_build_sky_scenery()
 	_build_course_geometry()
+	_build_victory_podium()
 	_build_narrow_lane_rails()
 	set_prep_highlights_visible(false)
 
@@ -70,39 +88,106 @@ func _make_tile_texture(base_col: Color, seam_col: Color, inner_hi: Color) -> Im
 	return ImageTexture.create_from_image(img)
 
 
-func _build_materials() -> void:
-	_tile_mat_ivory = StandardMaterial3D.new()
-	_tile_mat_ivory.albedo_color = Color.WHITE
-	_tile_mat_ivory.albedo_texture = _make_tile_texture(
-		Color("#EBE6DA"),
-		Color("#8BA4B8"),
-		Color("#F5F2EA")
-	)
-	_tile_mat_ivory.roughness = 0.90
-	_tile_mat_ivory.metallic = 0.0
+func _load_tex_safe(res_path: String) -> Texture2D:
+	if ResourceLoader.exists(res_path):
+		var loaded: Texture2D = load(res_path) as Texture2D
+		if loaded != null:
+			return loaded
+	var abs_path: String = ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(abs_path):
+		var img: Image = Image.load_from_file(abs_path)
+		if img != null and not img.is_empty():
+			img.generate_mipmaps()
+			return ImageTexture.create_from_image(img)
+	return null
 
-	_tile_mat_slate = StandardMaterial3D.new()
-	_tile_mat_slate.albedo_color = Color.WHITE
-	_tile_mat_slate.albedo_texture = _make_tile_texture(
-		Color("#BFD0DF"),
-		Color("#748FA6"),
-		Color("#D1DFEB")
-	)
-	_tile_mat_slate.roughness = 0.90
-	_tile_mat_slate.metallic = 0.0
+
+func _make_tile_vinyl_mat(albedo_tex: Texture2D, normal_tex: Texture2D) -> Material:
+	if _vinyl_shader != null:
+		var smat: ShaderMaterial = ShaderMaterial.new()
+		smat.shader = _vinyl_shader
+		smat.set_shader_parameter("albedo_color", Color.WHITE)
+		smat.set_shader_parameter("has_albedo_tex", albedo_tex != null)
+		if albedo_tex != null:
+			smat.set_shader_parameter("albedo_tex", albedo_tex)
+		smat.set_shader_parameter("has_normal_tex", normal_tex != null)
+		if normal_tex != null:
+			smat.set_shader_parameter("normal_tex", normal_tex)
+		smat.set_shader_parameter("normal_depth", 0.55)
+		smat.set_shader_parameter("ao_strength", 0.72)
+		smat.set_shader_parameter("crevice_tint", Color(0.68, 0.82, 0.98, 1.0))
+		smat.set_shader_parameter("roughness_val", 0.62)
+		smat.set_shader_parameter("rim_strength", 0.18)
+		smat.set_shader_parameter("rim_color", Color(0.95, 0.98, 1.0, 1.0))
+		smat.set_shader_parameter("rim_power", 2.8)
+		smat.set_shader_parameter("use_vertex_ao", true)
+		smat.set_shader_parameter("metallic_val", 0.0)
+		return smat
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.albedo_color = Color.WHITE
+	mat.albedo_texture = albedo_tex
+	mat.vertex_color_use_as_albedo = true
+	if normal_tex != null:
+		mat.normal_enabled = true
+		mat.normal_texture = normal_tex
+		mat.normal_scale = 0.55
+	mat.roughness = 0.64
+	mat.metallic = 0.0
+	return mat
+
+
+func _build_materials() -> void:
+	if ResourceLoader.exists(VINYL_SHADER_PATH):
+		_vinyl_shader = load(VINYL_SHADER_PATH) as Shader
+	_vinyl_mat_cache.clear()
+
+	var ivory_tex: Texture2D = _load_tex_safe(TILE_IVORY_TEX_PATH)
+	if ivory_tex == null:
+		ivory_tex = _make_tile_texture(
+			Color("#EBE6DA"),
+			Color("#8BA4B8"),
+			Color("#F5F2EA")
+		)
+
+	var slate_tex: Texture2D = _load_tex_safe(TILE_SLATE_TEX_PATH)
+	if slate_tex == null:
+		slate_tex = _make_tile_texture(
+			Color("#BFD0DF"),
+			Color("#748FA6"),
+			Color("#D1DFEB")
+		)
+
+	var tile_norm: Texture2D = _load_tex_safe(TILE_NORMAL_TEX_PATH)
+
+	_tile_mat_ivory = _make_tile_vinyl_mat(ivory_tex, tile_norm)
+	_tile_mat_slate = _make_tile_vinyl_mat(slate_tex, tile_norm)
+
+	_tile_mat_mid_deck = StandardMaterial3D.new()
+	_tile_mat_mid_deck.albedo_color = Color("#EDE9DF")
+	_tile_mat_mid_deck.roughness = 0.66
+	_tile_mat_mid_deck.metallic = 0.0
+	_tile_mat_mid_deck.rim_enabled = true
+	_tile_mat_mid_deck.rim = 0.22
+	_tile_mat_mid_deck.rim_tint = 0.30
 
 	_ramp_mat_cream = StandardMaterial3D.new()
-	_ramp_mat_cream.albedo_color = Color("#DFD8C8")
-	_ramp_mat_cream.roughness = 0.84
+	_ramp_mat_cream.albedo_color = Color("#EAE4D7")
+	_ramp_mat_cream.roughness = 0.72
 	_ramp_mat_cream.metallic = 0.0
+	_ramp_mat_cream.rim_enabled = true
+	_ramp_mat_cream.rim = 0.22
+	_ramp_mat_cream.rim_tint = 0.30
 
 	_ramp_mat_stripe = StandardMaterial3D.new()
-	_ramp_mat_stripe.albedo_color = Color("#F5B800")
-	_ramp_mat_stripe.roughness = 0.45
+	_ramp_mat_stripe.albedo_color = Color("#FFD43B")
+	_ramp_mat_stripe.roughness = 0.34
+	_ramp_mat_stripe.rim_enabled = true
+	_ramp_mat_stripe.rim = 0.36
+	_ramp_mat_stripe.rim_tint = 0.25
 
 	_navy_trim_mat = StandardMaterial3D.new()
 	_navy_trim_mat.albedo_color = Color("#1F3557")
-	_navy_trim_mat.roughness = 0.58
+	_navy_trim_mat.roughness = 0.46
 
 	_socket_pad_mat_floor = _make_socket_mat(Color(0.04, 0.72, 0.88, 0.16))
 	_socket_pad_mat_wall = _make_socket_mat(Color(0.04, 0.72, 0.88, 0.20))
@@ -122,11 +207,13 @@ func _make_socket_mat(col: Color) -> StandardMaterial3D:
 
 
 func _build_lighting_and_sky() -> void:
+	var is_forward: bool = (RenderingServer.get_current_rendering_method() != "gl_compatibility")
+
 	var sky_mat: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color("#2E90DF")
-	sky_mat.sky_horizon_color = Color("#9FD8F8")
-	sky_mat.ground_horizon_color = Color("#9FD8F8")
-	sky_mat.ground_bottom_color = Color("#63A9D6")
+	sky_mat.sky_top_color = Color("#2B92E4")
+	sky_mat.sky_horizon_color = Color("#A8DEF9")
+	sky_mat.ground_horizon_color = Color("#A8DEF9")
+	sky_mat.ground_bottom_color = Color("#5CA8D8")
 	sky_mat.sun_angle_max = 22.0
 	sky_mat.sun_curve = 0.16
 
@@ -137,21 +224,33 @@ func _build_lighting_and_sky() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#8FC3EC")
+	env.ambient_light_color = Color("#8AC4F0")
 	env.ambient_light_energy = 0.36
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.82
+	env.tonemap_exposure = 0.94 if is_forward else 0.86
 	env.tonemap_white = 2.6
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Color("#A2D8F6")
+	env.fog_light_color = Color("#A8DEF9")
 	env.fog_depth_begin = 68.0
 	env.fog_depth_end = 190.0
 	env.fog_depth_curve = 1.15
 	env.fog_sky_affect = 0.0
-	env.glow_enabled = false
+	if is_forward:
+		env.ssao_enabled = true
+		env.ssao_radius = 1.2
+		env.ssao_intensity = 1.45
+		env.ssil_enabled = true
+		env.ssil_intensity = 0.65
+		env.glow_enabled = true
+		env.glow_intensity = 0.30
+		env.glow_bloom = 0.14
+		env.glow_hdr_threshold = 1.08
+	else:
+		env.ssao_enabled = false
+		env.ssil_enabled = false
+		env.glow_enabled = false
 	env.sdfgi_enabled = false
-	env.ssao_enabled = false
 	env.ssr_enabled = false
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.05
@@ -166,7 +265,7 @@ func _build_lighting_and_sky() -> void:
 	_sun_light.name = "SunLight"
 	_sun_light.rotation_degrees = Vector3(-48.0, -32.0, 0.0)
 	_sun_light.light_color = Color("#FFF4E0")
-	_sun_light.light_energy = 0.90
+	_sun_light.light_energy = 1.00 if is_forward else 0.94
 	_sun_light.shadow_enabled = true
 	_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	_sun_light.directional_shadow_max_distance = 52.0
@@ -205,24 +304,28 @@ func _build_sky_scenery() -> void:
 	scenery_root.name = "SkyScenery"
 	add_child(scenery_root)
 
-	# Keep upper-left sky relative to the Title camera (-14.5, 8.2, -5.5 -> 2.5, 1.6, -24.0) airy & clean
+	# Keep upper-left sky relative to the Title camera (-13.8, 7.9, -4.8 -> 0.2, 2.15, -22.5) airy & clean,
+	# and keep the Victory Podium showcase window (0, 6.0, -172.0) 100% unobstructed!
 	var cloud_specs: Array[Dictionary] = [
-		{"pos": Vector3(22.0, 5.5, -18.0), "scale": 2.4, "speed": 0.45},
-		{"pos": Vector3(30.0, 9.0, -48.0), "scale": 3.1, "speed": 0.35},
-		{"pos": Vector3(26.0, -1.0, -76.0), "scale": 2.8, "speed": 0.55},
-		{"pos": Vector3(34.0, 12.0, -108.0), "scale": 3.6, "speed": 0.30},
-		{"pos": Vector3(24.0, 6.0, -138.0), "scale": 3.2, "speed": 0.42},
-		{"pos": Vector3(14.0, 11.5, -164.0), "scale": 4.2, "speed": 0.25},
-		{"pos": Vector3(-24.0, -6.5, -24.0), "scale": 2.2, "speed": 0.50},
-		{"pos": Vector3(-32.0, -4.0, -58.0), "scale": 3.0, "speed": 0.40},
-		{"pos": Vector3(-26.0, 3.0, -94.0), "scale": 2.8, "speed": 0.48},
-		{"pos": Vector3(-36.0, 8.0, -126.0), "scale": 3.4, "speed": 0.32},
-		{"pos": Vector3(-22.0, 10.0, -158.0), "scale": 3.8, "speed": 0.28},
-		{"pos": Vector3(18.0, -9.5, -6.0), "scale": 2.6, "speed": 0.42},
-		{"pos": Vector3(-12.0, -11.0, -44.0), "scale": 3.2, "speed": 0.38},
-		{"pos": Vector3(10.0, -11.5, -96.0), "scale": 3.5, "speed": 0.30},
-		{"pos": Vector3(0.0, -12.0, -136.0), "scale": 3.9, "speed": 0.24},
-		{"pos": Vector3(0.0, 4.0, -172.0), "scale": 4.6, "speed": 0.22},
+		{"pos": Vector3(24.0, 5.2, -26.0), "scale": 2.3, "speed": 0.45, "yaw": 0.18},
+		{"pos": Vector3(31.0, 8.2, -54.0), "scale": 2.9, "speed": 0.35, "yaw": -0.16},
+		{"pos": Vector3(26.0, -1.0, -76.0), "scale": 2.8, "speed": 0.55, "yaw": 0.22},
+		{"pos": Vector3(34.0, 11.2, -108.0), "scale": 3.4, "speed": 0.30, "yaw": -0.20},
+		{"pos": Vector3(24.0, 5.8, -138.0), "scale": 3.0, "speed": 0.42, "yaw": 0.14},
+		{"pos": Vector3(26.0, 11.8, -196.0), "scale": 3.4, "speed": 0.25, "yaw": -0.18},
+		{"pos": Vector3(-28.0, -8.8, -28.0), "scale": 2.1, "speed": 0.50, "yaw": 0.24},
+		{"pos": Vector3(-32.0, -4.0, -58.0), "scale": 3.0, "speed": 0.40, "yaw": -0.14},
+		{"pos": Vector3(-26.0, 3.0, -94.0), "scale": 2.8, "speed": 0.48, "yaw": 0.16},
+		{"pos": Vector3(-36.0, 8.0, -126.0), "scale": 3.4, "speed": 0.32, "yaw": -0.22},
+		{"pos": Vector3(-26.0, 10.5, -198.0), "scale": 3.5, "speed": 0.28, "yaw": 0.20},
+		{"pos": Vector3(18.0, -9.5, -6.0), "scale": 2.6, "speed": 0.42, "yaw": -0.12},
+		{"pos": Vector3(-12.0, -11.0, -44.0), "scale": 3.2, "speed": 0.38, "yaw": 0.10},
+		{"pos": Vector3(10.0, -11.5, -96.0), "scale": 3.5, "speed": 0.30, "yaw": -0.15},
+		{"pos": Vector3(0.0, -12.0, -136.0), "scale": 3.9, "speed": 0.24, "yaw": 0.08},
+		# Soft fluffy cloud cradle positioned cleanly BELOW the Victory Podium base (world Y=5.89)
+		{"pos": Vector3(0.0, 2.25, -172.8), "scale": 2.35, "speed": 0.18, "yaw": 0.05},
+		{"pos": Vector3(-14.5, 4.0, -187.0), "scale": 2.7, "speed": 0.22, "yaw": -0.15},
+		{"pos": Vector3(15.0, 4.4, -189.0), "scale": 2.7, "speed": 0.20, "yaw": 0.15},
 	]
 	var cloud_scene: PackedScene = _load_course_glb("bg_cloud")
 	if cloud_scene != null:
@@ -233,7 +336,8 @@ func _build_sky_scenery() -> void:
 			var sc: float = float(spec.get("scale", 2.0))
 			c_node.position = base_p
 			c_node.scale = Vector3.ONE * sc
-			c_node.rotation.y = float(i) * 0.6
+			c_node.rotation.y = float(spec.get("yaw", 0.0))
+			_upgrade_glb_materials(c_node, 0.52, 0.32)
 			_set_shadow_cast_off(c_node)
 			scenery_root.add_child(c_node)
 			_clouds.append({
@@ -260,8 +364,60 @@ func _build_sky_scenery() -> void:
 			isl.position = spec.get("pos", Vector3.ZERO) as Vector3
 			isl.scale = Vector3.ONE * float(spec.get("scale", 2.0))
 			isl.rotation.y = float(spec.get("yaw", 0.0))
+			_upgrade_glb_materials(isl, 0.72, 0.30)
 			_set_shadow_cast_off(isl)
 			scenery_root.add_child(isl)
+
+	# Festive hot air balloons flanking the daylight sky horizon (guarded for Wave 1 export)
+	var balloon_scene: PackedScene = _load_course_glb("bg_hot_air_balloon")
+	if balloon_scene != null:
+		var balloon_specs: Array[Dictionary] = [
+			{"pos": Vector3(24.0, 1.8, -36.0), "scale": 1.38, "speed": 0.65, "yaw": 0.35},
+			{"pos": Vector3(31.0, 3.0, -88.0), "scale": 1.65, "speed": 0.52, "yaw": 1.40},
+			{"pos": Vector3(-25.0, 1.4, -106.0), "scale": 1.55, "speed": 0.58, "yaw": 2.25},
+			{"pos": Vector3(13.5, 4.0, -196.0), "scale": 1.45, "speed": 0.48, "yaw": 0.85},
+		]
+		for i: int in range(balloon_specs.size()):
+			var bspec: Dictionary = balloon_specs[i]
+			var b_node: Node3D = balloon_scene.instantiate() as Node3D
+			var base_p: Vector3 = bspec.get("pos", Vector3.ZERO) as Vector3
+			var b_yaw: float = float(bspec.get("yaw", 0.0))
+			b_node.position = base_p
+			b_node.scale = Vector3.ONE * float(bspec.get("scale", 1.8))
+			b_node.rotation.y = b_yaw
+			_upgrade_glb_materials(b_node, 0.78, 0.44)
+			_set_shadow_cast_off(b_node)
+			scenery_root.add_child(b_node)
+			_balloons.append({
+				"node": b_node,
+				"base_pos": base_p,
+				"base_yaw": b_yaw,
+				"speed": float(bspec.get("speed", 0.55)),
+				"phase": float(i) * 1.47,
+			})
+
+	# Festive pinwheel towers with smoothly spinning blades (guarded for Wave 1 export)
+	var pinwheel_scene: PackedScene = _load_course_glb("bg_pinwheel_tower")
+	if pinwheel_scene != null:
+		var tower_specs: Array[Dictionary] = [
+			{"pos": Vector3(18.5, -2.5, -52.0), "scale": 1.65, "yaw": -0.55, "speed": 1.85},
+			{"pos": Vector3(-20.0, -1.5, -72.0), "scale": 1.75, "yaw": 0.65, "speed": -1.65},
+			{"pos": Vector3(-13.5, 2.2, -192.0), "scale": 1.45, "yaw": 0.35, "speed": 2.15},
+		]
+		for tspec: Dictionary in tower_specs:
+			var t_node: Node3D = pinwheel_scene.instantiate() as Node3D
+			t_node.position = tspec.get("pos", Vector3.ZERO) as Vector3
+			t_node.scale = Vector3.ONE * float(tspec.get("scale", 1.6))
+			t_node.rotation.y = float(tspec.get("yaw", 0.0))
+			_upgrade_glb_materials(t_node, 0.78, 0.42)
+			_set_shadow_cast_off(t_node)
+			scenery_root.add_child(t_node)
+			var blades: Node = t_node.find_child("PinwheelBlades", true, false)
+			if blades is Node3D:
+				_pinwheels.append({
+					"blades": blades as Node3D,
+					"speed": float(tspec.get("speed", 1.8)),
+				})
 
 
 func _build_course_geometry() -> void:
@@ -406,6 +562,7 @@ func _build_course_geometry() -> void:
 		var fin_node: Node3D = finish_scene.instantiate() as Node3D
 		fin_node.name = "FinishCrownArch"
 		fin_node.position = Vector3(0.0, FINISH_Y, FINISH_Z)
+		_upgrade_glb_materials(fin_node, 0.85, 0.46)
 		add_child(fin_node)
 		var crown_found: Node = fin_node.find_child("CrownMesh", true, false)
 		if crown_found is Node3D:
@@ -413,6 +570,184 @@ func _build_course_geometry() -> void:
 		# Pillar colliders matching arch outer posts at X=+-4.7
 		_add_box_pillar_collider(Vector3(-4.7, FINISH_Y + 2.5, FINISH_Z), Vector3(1.1, 5.0, 1.1))
 		_add_box_pillar_collider(Vector3(4.7, FINISH_Y + 2.5, FINISH_Z), Vector3(1.1, 5.0, 1.1))
+
+
+func _build_victory_podium() -> void:
+	_podium_root = Node3D.new()
+	_podium_root.name = "VictoryPodiumStage"
+	_podium_root.position = PODIUM_CENTER
+	add_child(_podium_root)
+
+	var podium_scene: PackedScene = _load_course_glb("victory_podium_3d")
+	if podium_scene != null:
+		var p_model: Node3D = podium_scene.instantiate() as Node3D
+		p_model.name = "VictoryPodiumModel"
+		_upgrade_glb_materials(p_model, 0.82, 0.48)
+		_podium_root.add_child(p_model)
+	else:
+		# Vibrant geometric fallback stage matching exact 1st/2nd/3rd heights
+		var cloud_mat: StandardMaterial3D = StandardMaterial3D.new()
+		cloud_mat.albedo_color = Color("#F5FAFF")
+		cloud_mat.roughness = 0.92
+		var cloud_mesh: SphereMesh = SphereMesh.new()
+		cloud_mesh.radius = 1.45
+		cloud_mesh.height = 1.55
+		cloud_mesh.radial_segments = 14
+		cloud_mesh.rings = 8
+		var puff_offsets: Array[Vector3] = [
+			Vector3(-3.3, -0.35, 0.2), Vector3(-1.8, -0.42, 0.7), Vector3(0.0, -0.38, 0.9),
+			Vector3(1.8, -0.42, 0.7), Vector3(3.3, -0.35, 0.2), Vector3(-2.6, -0.45, -1.0),
+			Vector3(0.0, -0.40, -1.1), Vector3(2.6, -0.45, -1.0),
+		]
+		for po: Vector3 in puff_offsets:
+			var cp: MeshInstance3D = MeshInstance3D.new()
+			cp.mesh = cloud_mesh
+			cp.position = po
+			cp.scale = Vector3(1.25, 0.72, 1.05)
+			cp.material_override = cloud_mat
+			cp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_podium_root.add_child(cp)
+
+		_add_podium_block(Vector3(0.0, 0.80, 0.0), Vector3(2.15, 1.60, 1.95), Color("#FFF8EB"), Color("#FFD43B"))
+		_add_podium_block(Vector3(-2.35, 0.55, 0.0), Vector3(2.00, 1.10, 1.85), Color("#EBF7FF"), Color("#38BDF8"))
+		_add_podium_block(Vector3(2.35, 0.39, 0.0), Vector3(2.00, 0.78, 1.85), Color("#FFF1E6"), Color("#FF7A1A"))
+
+	# Layer-1 top deck colliders so radial ContactShadow projects cleanly under Top 3 dancers
+	_add_static_box_child(_podium_root, Vector3(0.0, 1.50, 0.0), Vector3(2.20, 0.20, 2.00))
+	_add_static_box_child(_podium_root, Vector3(-2.35, 1.00, 0.0), Vector3(2.05, 0.20, 1.90))
+	_add_static_box_child(_podium_root, Vector3(2.35, 0.68, 0.0), Vector3(2.05, 0.20, 1.90))
+
+	_build_podium_confetti()
+
+
+func _add_podium_block(center_local: Vector3, sz: Vector3, body_col: Color, rim_col: Color) -> void:
+	var body_mat: StandardMaterial3D = StandardMaterial3D.new()
+	body_mat.albedo_color = body_col
+	body_mat.roughness = 0.42
+	var body_mi: MeshInstance3D = MeshInstance3D.new()
+	var bm: BoxMesh = BoxMesh.new()
+	bm.size = sz
+	body_mi.mesh = bm
+	body_mi.position = center_local
+	body_mi.material_override = body_mat
+	_podium_root.add_child(body_mi)
+
+	var rim_mat: StandardMaterial3D = StandardMaterial3D.new()
+	rim_mat.albedo_color = rim_col
+	rim_mat.roughness = 0.28
+	rim_mat.clearcoat_enabled = true
+	rim_mat.clearcoat = 0.4
+	var rim_mi: MeshInstance3D = MeshInstance3D.new()
+	var rm: BoxMesh = BoxMesh.new()
+	rm.size = Vector3(sz.x + 0.14, 0.20, sz.z + 0.14)
+	rim_mi.mesh = rm
+	rim_mi.position = Vector3(center_local.x, center_local.y + sz.y * 0.5 - 0.10, center_local.z)
+	rim_mi.material_override = rim_mat
+	_podium_root.add_child(rim_mi)
+
+	var stripe_mi: MeshInstance3D = MeshInstance3D.new()
+	var sm: BoxMesh = BoxMesh.new()
+	sm.size = Vector3(sz.x + 0.06, 0.16, sz.z + 0.06)
+	stripe_mi.mesh = sm
+	stripe_mi.position = Vector3(center_local.x, center_local.y - sz.y * 0.5 + 0.08, center_local.z)
+	stripe_mi.material_override = rim_mat
+	_podium_root.add_child(stripe_mi)
+
+
+func _build_podium_confetti() -> void:
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.instance_count = CONFETTI_COUNT
+
+	var rib_mesh: BoxMesh = BoxMesh.new()
+	rib_mesh.size = Vector3(0.14, 0.025, 0.34)
+	mm.mesh = rib_mesh
+
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	_confetti_mm_inst = MultiMeshInstance3D.new()
+	_confetti_mm_inst.name = "PodiumConfetti"
+	_confetti_mm_inst.multimesh = mm
+	_confetti_mm_inst.material_override = mat
+	_confetti_mm_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_confetti_mm_inst.visible = false
+	_podium_root.add_child(_confetti_mm_inst)
+
+	var palette: Array[Color] = [
+		Color("#FF4F87"), Color("#FFD43B"), Color("#00F0FF"),
+		Color("#22C55E"), Color("#FF7A1A"), Color("#7C3AED"), Color("#FFFFFF"),
+	]
+	_confetti_data.clear()
+	for i: int in range(CONFETTI_COUNT):
+		var col: Color = palette[i % palette.size()]
+		var base_x: float = randf_range(-5.8, 5.8)
+		var base_y: float = randf_range(0.6, 6.2)
+		var base_z: float = randf_range(-3.0, 3.2)
+		var fall_spd: float = randf_range(1.1, 2.3)
+		var sway_amp: float = randf_range(0.25, 0.72)
+		var phase: float = randf_range(0.0, TAU)
+		var spin: Vector3 = Vector3(randf_range(2.2, 5.6), randf_range(1.4, 4.2), randf_range(2.0, 5.0))
+		_confetti_data.append({
+			"base_x": base_x,
+			"y": base_y,
+			"z": base_z,
+			"fall_spd": fall_spd,
+			"sway_amp": sway_amp,
+			"phase": phase,
+			"spin": spin,
+		})
+		mm.set_instance_color(i, col)
+	_update_confetti_transforms(0.0)
+
+
+func _update_confetti_transforms(delta: float) -> void:
+	if _confetti_mm_inst == null or _confetti_mm_inst.multimesh == null:
+		return
+	var mm: MultiMesh = _confetti_mm_inst.multimesh
+	for i: int in range(_confetti_data.size()):
+		var d: Dictionary = _confetti_data[i]
+		var y_val: float = float(d.get("y", 4.0)) - float(d.get("fall_spd", 1.5)) * delta
+		if y_val < 0.2:
+			y_val = randf_range(5.6, 6.8)
+		d["y"] = y_val
+		var ph: float = float(d.get("phase", 0.0))
+		var bx: float = float(d.get("base_x", 0.0)) + sin(_anim_time * 1.9 + ph) * float(d.get("sway_amp", 0.4))
+		var bz: float = float(d.get("z", 0.0)) + cos(_anim_time * 1.4 + ph) * 0.25
+		var sp: Vector3 = d.get("spin", Vector3.ONE) as Vector3
+		var b: Basis = Basis.from_euler(Vector3(
+			_anim_time * sp.x + ph,
+			_anim_time * sp.y + ph * 0.7,
+			_anim_time * sp.z
+		))
+		mm.set_instance_transform(i, Transform3D(b, Vector3(bx, y_val, bz)))
+
+
+func get_podium_spots() -> Array[Vector3]:
+	return [
+		PODIUM_CENTER + Vector3(0.0, 1.60, 0.0),
+		PODIUM_CENTER + Vector3(-2.35, 1.10, 0.0),
+		PODIUM_CENTER + Vector3(2.35, 0.78, 0.0),
+	]
+
+
+func get_podium_camera_pose() -> Dictionary:
+	return {
+		"pos": PODIUM_CENTER + Vector3(0.35, 1.85, 12.6),
+		"look_at": PODIUM_CENTER + Vector3(0.0, 0.72, 0.0),
+		"fov": 46.0,
+	}
+
+
+func set_podium_confetti_active(active: bool) -> void:
+	_podium_confetti_active = active
+	if _confetti_mm_inst != null:
+		_confetti_mm_inst.visible = active
+		if active:
+			_update_confetti_transforms(0.0)
 
 
 func _build_narrow_lane_rails() -> void:
@@ -428,6 +763,7 @@ func _build_narrow_lane_rails() -> void:
 				var r: Node3D = rail_scene.instantiate() as Node3D
 				r.position = Vector3(sx, 0.0, z_r)
 				r.rotation.y = PI * 0.5
+				_upgrade_glb_materials(r, 0.82, 0.36)
 				_narrow_rails_root.add_child(r)
 			_add_static_box_child(_narrow_rails_root, Vector3(sx, 0.45, z_r), Vector3(0.24, 0.90, 2.02))
 	_narrow_rails_root.visible = false
@@ -457,17 +793,8 @@ func _build_tiled_deck(deck_name: String, z_rows: Array[float], top_y: float) ->
 			var t: Node3D = tile_scene.instantiate() as Node3D
 			t.position = Vector3(x_val, top_y, z_val)
 			var use_ivory: bool = ((r_idx + c_idx) % 2) == 0
-			_override_all_mesh_materials(t, _tile_mat_ivory if use_ivory else _tile_mat_slate)
+			_apply_tile_materials(t, _tile_mat_ivory if use_ivory else _tile_mat_slate)
 			grp.add_child(t)
-			# Crisp recessed grout border quad flush on top face so 2m x 2m grid always reads sharply
-			var seam: MeshInstance3D = MeshInstance3D.new()
-			var pm: PlaneMesh = PlaneMesh.new()
-			pm.size = Vector2(1.98, 1.98)
-			seam.mesh = pm
-			seam.position = Vector3(x_val, top_y + 0.004, z_val)
-			seam.material_override = _tile_mat_ivory if use_ivory else _tile_mat_slate
-			seam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			grp.add_child(seam)
 
 
 func _build_solid_box_deck(node_name: String, center_pos: Vector3, size_v: Vector3) -> void:
@@ -482,7 +809,7 @@ func _build_solid_box_deck(node_name: String, center_pos: Vector3, size_v: Vecto
 	var bm: BoxMesh = BoxMesh.new()
 	bm.size = size_v
 	mi.mesh = bm
-	mi.material_override = _tile_mat_ivory
+	mi.material_override = _tile_mat_mid_deck
 	sb.add_child(mi)
 
 	var stripe: MeshInstance3D = MeshInstance3D.new()
@@ -544,6 +871,7 @@ func _place_rail(pos: Vector3, yaw: float) -> void:
 		var r: Node3D = rail_scene.instantiate() as Node3D
 		r.position = pos
 		r.rotation.y = yaw
+		_upgrade_glb_materials(r, 0.82, 0.36)
 		add_child(r)
 	var col_size: Vector3 = Vector3(0.24, 0.90, 2.02) if absf(sin(yaw)) > 0.5 else Vector3(2.02, 0.90, 0.24)
 	_add_static_box_child(self, pos + Vector3(0.0, 0.45, 0.0), col_size)
@@ -557,6 +885,7 @@ func _place_wall_panel_and_socket(base_pos: Vector3, is_left_wall: bool, sector_
 		var w: Node3D = wall_scene.instantiate() as Node3D
 		w.position = base_pos
 		w.rotation.y = yaw
+		_upgrade_glb_materials(w, 0.85, 0.40)
 		add_child(w)
 	# Solid backing collider
 	_add_static_box_child(self, base_pos + Vector3(0.0, 1.0, 0.0), Vector3(0.38, 2.0, 2.02))
@@ -572,6 +901,7 @@ func _place_overhead_arch(base_pos: Vector3, sector_idx: int) -> void:
 	if arch_scene != null:
 		var a: Node3D = arch_scene.instantiate() as Node3D
 		a.position = base_pos
+		_upgrade_glb_materials(a, 0.85, 0.40)
 		add_child(a)
 	_add_box_pillar_collider(base_pos + Vector3(-4.7, 2.25, 0.0), Vector3(0.85, 4.5, 0.95))
 	_add_box_pillar_collider(base_pos + Vector3(4.7, 2.25, 0.0), Vector3(0.85, 4.5, 0.95))
@@ -593,6 +923,7 @@ func _place_static_arch(stem: String, base_pos: Vector3) -> void:
 	if arch_scene != null:
 		var a: Node3D = arch_scene.instantiate() as Node3D
 		a.position = base_pos
+		_upgrade_glb_materials(a, 0.85, 0.44)
 		add_child(a)
 	_add_box_pillar_collider(base_pos + Vector3(-4.7, 2.5, 0.0), Vector3(0.95, 5.0, 0.95))
 	_add_box_pillar_collider(base_pos + Vector3(4.7, 2.5, 0.0), Vector3(0.95, 5.0, 0.95))
@@ -604,6 +935,7 @@ func _place_sweeper(pos: Vector3, speed_rad: float, initial_angle: float) -> voi
 	if scene != null:
 		var root_n: Node3D = scene.instantiate() as Node3D
 		root_n.position = pos
+		_upgrade_glb_materials(root_n, 0.85, 0.48)
 		add_child(root_n)
 		var found: Node = root_n.find_child("SweeperArm", true, false)
 		if found is Node3D:
@@ -636,6 +968,7 @@ func _place_seesaw(pos: Vector3, init_tilt: float) -> void:
 	if scene != null:
 		var root_n: Node3D = scene.instantiate() as Node3D
 		root_n.position = pos
+		_upgrade_glb_materials(root_n, 0.85, 0.46)
 		add_child(root_n)
 		var found: Node = root_n.find_child("SeesawDeck", true, false)
 		if found is Node3D:
@@ -683,6 +1016,7 @@ func _place_pusher_gate(base_pos: Vector3, amp_x: float, speed_rad: float, phase
 	gate_body.sync_to_physics = false
 	if scene != null:
 		var visual: Node3D = scene.instantiate() as Node3D
+		_upgrade_glb_materials(visual, 0.85, 0.48)
 		gate_body.add_child(visual)
 	var cs: CollisionShape3D = CollisionShape3D.new()
 	var bs: BoxShape3D = BoxShape3D.new()
@@ -708,6 +1042,7 @@ func _place_bumper_pillar(pos: Vector3) -> void:
 	if scene != null:
 		visual = scene.instantiate() as Node3D
 		visual.position = pos
+		_upgrade_glb_materials(visual, 0.85, 0.50)
 		add_child(visual)
 	var sb: StaticBody3D = StaticBody3D.new()
 	sb.collision_layer = 1
@@ -1003,6 +1338,25 @@ func _process(delta: float) -> void:
 			cn.position.x = bp.x + sin(_anim_time * sp * 0.25 + ph) * 2.2
 			cn.position.y = bp.y + cos(_anim_time * sp * 0.35 + ph) * 0.55
 
+	for bl: Dictionary in _balloons:
+		var bn: Node3D = bl.get("node") as Node3D
+		if bn != null:
+			var bbp: Vector3 = bl.get("base_pos", Vector3.ZERO) as Vector3
+			var bsp: float = float(bl.get("speed", 0.55))
+			var bph: float = float(bl.get("phase", 0.0))
+			var byaw: float = float(bl.get("base_yaw", 0.0))
+			bn.position.y = bbp.y + sin(_anim_time * bsp + bph) * 1.15
+			bn.position.x = bbp.x + cos(_anim_time * bsp * 0.45 + bph) * 0.65
+			bn.rotation.y = byaw + sin(_anim_time * 0.32 + bph) * 0.14
+
+	for pw: Dictionary in _pinwheels:
+		var blades: Node3D = pw.get("blades") as Node3D
+		if blades != null:
+			blades.rotation.z += float(pw.get("speed", 1.8)) * delta
+
+	if _podium_confetti_active:
+		_update_confetti_transforms(delta)
+
 	if _crown_mesh != null and not _capture_lock:
 		_crown_mesh.rotation.y += delta * 1.15
 
@@ -1037,8 +1391,23 @@ func tick_obstacles(delta: float, racers: Array, play_audio: bool = true) -> voi
 		else:
 			_bumper_hit_cooldowns[k_v] = rem
 
-	# 1. Counter-rotating sweeper bars
-	for sw: Dictionary in _sweepers:
+	for sk_v: Variant in _sweeper_hit_cd.keys():
+		var srem: float = float(_sweeper_hit_cd.get(sk_v, 0.0)) - delta
+		if srem <= 0.0:
+			_sweeper_hit_cd.erase(sk_v)
+		else:
+			_sweeper_hit_cd[sk_v] = srem
+
+	for pk_v: Variant in _pusher_hit_cd.keys():
+		var prem: float = float(_pusher_hit_cd.get(pk_v, 0.0)) - delta
+		if prem <= 0.0:
+			_pusher_hit_cd.erase(pk_v)
+		else:
+			_pusher_hit_cd[pk_v] = prem
+
+	# 1. Counter-rotating sweeper bars (0.45s per-player hit cooldown)
+	for sw_idx: int in range(_sweepers.size()):
+		var sw: Dictionary = _sweepers[sw_idx]
 		var ang: float = float(sw.get("angle", 0.0)) + float(sw.get("speed", 1.5)) * speed_mult * delta
 		sw["angle"] = ang
 		var arm: Node3D = sw.get("arm") as Node3D
@@ -1055,11 +1424,15 @@ func tick_obstacles(delta: float, racers: Array, play_audio: bool = true) -> voi
 				continue
 			if racer.global_position.y > 0.88 or racer.global_position.y < -0.3:
 				continue
+			var sw_key: String = "%s_%d" % [racer.player_id, sw_idx]
+			if _sweeper_hit_cd.has(sw_key):
+				continue
 			var rel: Vector3 = racer.global_position - origin
 			var along: float = rel.dot(bar_dir)
 			var perp: float = absf(rel.dot(push_dir))
 			if absf(along) <= half_len and absf(along) >= 0.45 and perp <= 0.56:
-				racer.apply_knockback(push_dir * (11.2 * kb_mult) + Vector3(0.0, 5.0, 0.0), 0.36, true)
+				_sweeper_hit_cd[sw_key] = 0.45
+				racer.apply_knockback(push_dir * (11.2 * kb_mult) + Vector3(0.0, 5.2, 0.0), 0.36, true)
 				if play_audio:
 					var af: Node = get_node_or_null("/root/AudioFoley")
 					if af != null and af.has_method("play_punch_whack"):
@@ -1097,8 +1470,9 @@ func tick_obstacles(delta: float, racers: Array, play_audio: bool = true) -> voi
 			# Positive rotation.z lifts +X and drops -X, so slide toward -sin(tilt)
 			racer.seesaw_slide_vel.x += -sin(cur_tilt) * 14.5
 
-	# 3. Sliding pusher gates
-	for p: Dictionary in _pushers:
+	# 3. Sliding pusher gates (0.45s per-player hit cooldown)
+	for p_idx: int in range(_pushers.size()):
+		var p: Dictionary = _pushers[p_idx]
 		var body: AnimatableBody3D = p.get("body") as AnimatableBody3D
 		if body == null:
 			continue
@@ -1115,10 +1489,18 @@ func tick_obstacles(delta: float, racers: Array, play_audio: bool = true) -> voi
 			var racer: ToyRacer3D = r_v as ToyRacer3D
 			if racer == null or racer.is_respawning or racer.race_finished:
 				continue
+			var p_key: String = "%s_%d" % [racer.player_id, p_idx]
+			if _pusher_hit_cd.has(p_key):
+				continue
 			var rel: Vector3 = racer.global_position - body.position
 			if absf(rel.x) <= 2.25 and absf(rel.z) <= 0.72 and rel.y >= -0.2 and rel.y <= 2.2:
+				_pusher_hit_cd[p_key] = 0.45
 				var side: float = 1.0 if (vel_x >= 0.0) else -1.0
-				racer.apply_knockback(Vector3(side * (9.5 * kb_mult), 3.6, 0.0), 0.28, false)
+				racer.apply_knockback(Vector3(side * (10.2 * kb_mult), 4.2, 0.0), 0.30, true)
+				if play_audio:
+					var af: Node = get_node_or_null("/root/AudioFoley")
+					if af != null and af.has_method("play_punch_whack"):
+						af.call("play_punch_whack")
 
 	# 4. Bouncy tangerine bumper pillars
 	for b: Dictionary in _bumpers:
@@ -1182,6 +1564,86 @@ func _set_colliders_disabled(node: Node, is_disabled: bool) -> void:
 		(node as CollisionShape3D).disabled = is_disabled
 	for child: Node in node.get_children():
 		_set_colliders_disabled(child, is_disabled)
+
+
+func _apply_tile_materials(node: Node, top_mat: Material) -> void:
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		if mi.mesh != null:
+			var sc: int = mi.mesh.get_surface_count()
+			for s_idx: int in range(sc):
+				var cur_mat: Material = mi.get_surface_override_material(s_idx)
+				if cur_mat == null:
+					cur_mat = mi.mesh.surface_get_material(s_idx)
+				if cur_mat is StandardMaterial3D:
+					var sm: StandardMaterial3D = cur_mat as StandardMaterial3D
+					if sm.resource_name.begins_with("Mat_TrackIvory") or sm.albedo_texture != null:
+						mi.set_surface_override_material(s_idx, top_mat)
+					else:
+						mi.set_surface_override_material(s_idx, _convert_to_vinyl_mat(sm, 0.78, 0.24))
+	for child: Node in node.get_children():
+		_apply_tile_materials(child, top_mat)
+
+
+func _upgrade_glb_materials(node: Node, ao_strength: float = 0.85, rim_strength: float = 0.42) -> void:
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		if mi.mesh != null:
+			var sc: int = mi.mesh.get_surface_count()
+			for s_idx: int in range(sc):
+				var cur_mat: Material = mi.get_surface_override_material(s_idx)
+				if cur_mat == null:
+					cur_mat = mi.mesh.surface_get_material(s_idx)
+				if cur_mat is StandardMaterial3D:
+					var sm: StandardMaterial3D = cur_mat as StandardMaterial3D
+					if sm.emission_enabled or sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+						continue
+					var rname: String = sm.resource_name
+					if rname.begins_with("Mat_Eye") or rname.contains("Glow") or rname.contains("Flame"):
+						continue
+					mi.set_surface_override_material(s_idx, _convert_to_vinyl_mat(sm, ao_strength, rim_strength))
+	for child: Node in node.get_children():
+		_upgrade_glb_materials(child, ao_strength, rim_strength)
+
+
+func _convert_to_vinyl_mat(sm: StandardMaterial3D, ao_strength: float, rim_strength: float) -> Material:
+	var cache_key: String = "%d_%.2f_%.2f" % [sm.get_instance_id(), ao_strength, rim_strength]
+	if _vinyl_mat_cache.has(cache_key):
+		return _vinyl_mat_cache[cache_key] as Material
+
+	var result: Material = null
+	if _vinyl_shader != null:
+		var sh: ShaderMaterial = ShaderMaterial.new()
+		sh.shader = _vinyl_shader
+		sh.set_shader_parameter("albedo_color", sm.albedo_color)
+		var has_tex: bool = (sm.albedo_texture != null)
+		sh.set_shader_parameter("has_albedo_tex", has_tex)
+		if has_tex:
+			sh.set_shader_parameter("albedo_tex", sm.albedo_texture)
+		var has_norm: bool = (sm.normal_enabled and sm.normal_texture != null)
+		sh.set_shader_parameter("has_normal_tex", has_norm)
+		if has_norm:
+			sh.set_shader_parameter("normal_tex", sm.normal_texture)
+			sh.set_shader_parameter("normal_depth", sm.normal_scale)
+		sh.set_shader_parameter("ao_strength", ao_strength)
+		sh.set_shader_parameter("crevice_tint", Color(0.68, 0.82, 0.98, 1.0))
+		sh.set_shader_parameter("roughness_val", clampf(sm.roughness, 0.16, 0.88))
+		sh.set_shader_parameter("rim_strength", rim_strength)
+		sh.set_shader_parameter("rim_color", Color(0.95, 0.98, 1.0, 1.0))
+		sh.set_shader_parameter("rim_power", 2.6)
+		sh.set_shader_parameter("use_vertex_ao", true)
+		sh.set_shader_parameter("metallic_val", sm.metallic)
+		result = sh
+	else:
+		var dup: StandardMaterial3D = sm.duplicate() as StandardMaterial3D
+		dup.vertex_color_use_as_albedo = true
+		dup.rim_enabled = true
+		dup.rim = rim_strength
+		dup.rim_tint = 0.30
+		result = dup
+
+	_vinyl_mat_cache[cache_key] = result
+	return result
 
 
 func _override_all_mesh_materials(node: Node, mat: Material) -> void:

@@ -6,6 +6,8 @@ extends CharacterBody3D
 signal shove_requested(racer: ToyRacer3D, origin: Vector3, forward_dir: Vector3)
 signal dive_performed(racer: ToyRacer3D)
 signal jumped(racer: ToyRacer3D)
+signal landed(racer: ToyRacer3D, impact_speed: float)
+signal heavy_hit_received(racer: ToyRacer3D, magnitude: float)
 signal respawn_completed(racer: ToyRacer3D)
 signal fell_into_void(racer: ToyRacer3D)
 
@@ -19,8 +21,14 @@ const GROUND_FRICTION: float = 28.0
 const AIR_ACCEL: float = 16.0
 const AIR_DRAG: float = 4.2
 const JUMP_VELOCITY: float = 11.4
-const DIVE_SPEED: float = 12.6
+const APEX_HANG_VEL: float = 2.6
+const APEX_GRAVITY_MULT: float = 0.52
+const FALL_GRAVITY_MULT: float = 1.55
+const JUMP_CUT_MULT: float = 0.62
+const DIVE_SPEED: float = 13.2
 const DIVE_UP_SPEED: float = 4.8
+const DIVE_SLIDE_SEC: float = 0.28
+const DIVE_POPUP_VY: float = 3.8
 const DIVE_RECOVERY_SEC: float = 0.45
 const DIVE_COOLDOWN_SEC: float = 0.85
 const SHOVE_COOLDOWN_SEC: float = 0.70
@@ -33,6 +41,17 @@ const TURBO_DURATION_SEC: float = 0.80
 const TURBO_MULT: float = 1.90
 const VOID_KILL_Y: float = -10.5
 
+const SQUASH_SPRING_K: float = 180.0
+const SQUASH_SPRING_DAMP: float = 14.0
+const SQUASH_MIN: float = 0.65
+const SQUASH_MAX: float = 1.40
+
+const BUMP_RADIUS: float = 0.78
+const BUMP_HEIGHT_TOL: float = 1.05
+const BUMP_MIN_IMPULSE: float = 2.2
+const BUMP_MAX_IMPULSE: float = 4.8
+const BUMP_COOLDOWN_SEC: float = 0.16
+
 const VALID_HEADS: Array[String] = ["dragon", "tiger", "rabbit", "ox", "rooster", "pig"]
 const VALID_BACKS: Array[String] = [
 	"dragon_wings", "tiger_tail", "rabbit_tail", "ox_tail",
@@ -43,6 +62,8 @@ static var _cached_base_scene: PackedScene = null
 static var _cached_cosmetics: Dictionary = {}
 static var _cached_shadow_tex: GradientTexture2D = null
 static var _cached_badge_font: Font = null
+static var _cached_dust_mesh: SphereMesh = null
+static var _cached_ring_mesh: TorusMesh = null
 
 var player_id: String = "p-1"
 var display_name: String = ""
@@ -64,6 +85,7 @@ var is_controlled_externally: bool = false
 # External movement inputs set by Player camera input or BotRacerAI
 var move_wish: Vector3 = Vector3.ZERO
 var jump_just_pressed: bool = false
+var jump_held: bool = false
 var dive_just_pressed: bool = false
 var shove_just_pressed: bool = false
 
@@ -78,19 +100,48 @@ var _turbo_timer: float = 0.0
 var _turbo_dir: Vector3 = Vector3.ZERO
 var _coyote_timer: float = 0.0
 var _jump_buffer_timer: float = 0.0
+var _jump_launched_by_player: bool = false
+var _jump_cut_applied: bool = false
+var _dive_state: String = ""
 var _dive_timer: float = 0.0
+var _dive_slide_timer: float = 0.0
+var _dive_air_elapsed: float = 0.0
+var _dive_dust_timer: float = 0.0
 var _dive_cooldown: float = 0.0
 var _shove_timer: float = 0.0
 var _shove_cooldown: float = 0.0
 var _stun_timer: float = 0.0
+var _bump_cooldown: float = 0.0
 var _respawn_timer: float = 0.0
 var _knockback_vel: Vector3 = Vector3.ZERO
 var _run_cycle: float = 0.0
+var _wing_phase: float = 0.0
 var _squash_vec: Vector3 = Vector3.ONE
+var _squash_vel: Vector3 = Vector3.ZERO
 var _was_on_floor: bool = false
+var _last_air_vy: float = 0.0
 var _facing_yaw: float = 0.0
+var _prev_facing_yaw: float = 0.0
+var _turn_rate: float = 0.0
+var _head_bobble: float = 0.0
+var _head_bobble_vel: float = 0.0
+var _tumble_pitch: float = 0.0
+var _tumble_roll: float = 0.0
+var _is_tumbling: bool = false
+var _footstep_dust_timer: float = 0.0
 var _badge_allowed: bool = true
 var _pose_override_active: bool = false
+
+var _arm_l_rot_x: float = 0.0
+var _arm_r_rot_x: float = 0.0
+var _arm_l_rot_z: float = 0.0
+var _arm_r_rot_z: float = 0.0
+var _leg_l_rot_x: float = 0.0
+var _leg_r_rot_x: float = 0.0
+var _leg_l_rot_z: float = 0.0
+var _leg_r_rot_z: float = 0.0
+var _head_rot: Vector3 = Vector3.ZERO
+var _torso_rot: Vector3 = Vector3.ZERO
 
 var _visual_root: Node3D = null
 var _model_root: Node3D = null
@@ -112,6 +163,8 @@ var _shadow_mat: StandardMaterial3D = null
 var _name_badge: Label3D = null
 var _fx_parent: Node3D = null
 var _active_bursts: Array[Dictionary] = []
+var _active_dust: Array[Dictionary] = []
+var _active_rings: Array[Dictionary] = []
 var _turbo_trail_timer: float = 0.0
 var _collision_shape: CollisionShape3D = null
 
@@ -337,6 +390,7 @@ func get_facing_yaw() -> float:
 
 func reset_for_heat(spawn_pos: Vector3, yaw_rad: float = 0.0) -> void:
 	_pose_override_active = false
+	visible = true
 	global_position = spawn_pos
 	checkpoint_index = 0
 	checkpoint_pos = spawn_pos
@@ -352,21 +406,58 @@ func reset_for_heat(spawn_pos: Vector3, yaw_rad: float = 0.0) -> void:
 	_respawn_timer = 0.0
 	invulnerable_timer = 0.0
 	_turbo_timer = 0.0
+	_coyote_timer = 0.0
+	_jump_buffer_timer = 0.0
+	_jump_launched_by_player = false
+	_jump_cut_applied = false
+	_dive_state = ""
 	_dive_timer = 0.0
+	_dive_slide_timer = 0.0
+	_dive_air_elapsed = 0.0
+	_dive_dust_timer = 0.0
 	_dive_cooldown = 0.0
 	_shove_timer = 0.0
 	_shove_cooldown = 0.0
 	_stun_timer = 0.0
+	_bump_cooldown = 0.0
+	_footstep_dust_timer = 0.0
 	_squash_vec = Vector3.ONE
+	_squash_vel = Vector3.ZERO
+	_was_on_floor = false
+	_last_air_vy = 0.0
 	_facing_yaw = yaw_rad
+	_prev_facing_yaw = yaw_rad
+	_turn_rate = 0.0
+	_head_bobble = 0.0
+	_head_bobble_vel = 0.0
+	_tumble_pitch = 0.0
+	_tumble_roll = 0.0
+	_is_tumbling = false
+	_head_rot = Vector3.ZERO
+	_torso_rot = Vector3.ZERO
+	_arm_l_rot_x = 0.0
+	_arm_r_rot_x = 0.0
+	_arm_l_rot_z = 0.0
+	_arm_r_rot_z = 0.0
+	_leg_l_rot_x = 0.0
+	_leg_r_rot_x = 0.0
+	_leg_l_rot_z = 0.0
+	_leg_r_rot_z = 0.0
 	move_wish = Vector3.ZERO
 	jump_just_pressed = false
+	jump_held = false
 	dive_just_pressed = false
 	shove_just_pressed = false
 	if _visual_root != null:
 		_visual_root.visible = true
+		_visual_root.position = Vector3.ZERO
 		_visual_root.rotation = Vector3(0.0, _facing_yaw, 0.0)
 		_visual_root.scale = Vector3.ONE
+	if _head_pivot != null:
+		_head_pivot.rotation = Vector3.ZERO
+	if _torso != null:
+		_torso.rotation = Vector3.ZERO
+	_apply_limb_pose(0.0, 0.0, 0.0, 0.0)
 	if _collision_shape != null:
 		_collision_shape.disabled = false
 	if _name_badge != null:
@@ -376,8 +467,10 @@ func reset_for_heat(spawn_pos: Vector3, yaw_rad: float = 0.0) -> void:
 
 func set_pose_override(pos: Vector3, yaw_rad: float, anim_mode: String, anim_t: float) -> void:
 	_pose_override_active = true
+	visible = true
 	global_position = pos
 	_facing_yaw = yaw_rad
+	_prev_facing_yaw = yaw_rad
 	velocity = Vector3.ZERO
 	if _visual_root != null:
 		_visual_root.visible = true
@@ -394,34 +487,124 @@ func set_pose_override(pos: Vector3, yaw_rad: float, anim_mode: String, anim_t: 
 			var ph: float = anim_t * 11.0
 			_apply_limb_pose(sin(ph) * 0.72, -sin(ph) * 0.72, -sin(ph) * 0.65, sin(ph) * 0.65)
 			if _visual_root != null:
-				_visual_root.position.y = absf(sin(ph)) * 0.08
+				_visual_root.position.y = absf(sin(ph)) * 0.085
 				_visual_root.rotation.x = -0.14
+			if _torso != null:
+				_torso.rotation.z = sin(ph) * 0.10
+				_torso.rotation.y = -sin(ph) * 0.07
+			if _head_pivot != null:
+				_head_pivot.rotation.z = -sin(ph) * 0.05
+				_head_pivot.rotation.x = absf(sin(ph)) * 0.06
 		"jump":
-			_apply_limb_pose(0.68, -0.52, -1.15, -1.05)
+			_apply_limb_pose(0.68, -0.52, -1.25, -1.10, -0.14, 0.14, 0.10, -0.10)
 			if _visual_root != null:
-				_visual_root.scale = Vector3(0.90, 1.14, 0.90)
+				_visual_root.scale = Vector3(0.84, 1.24, 0.84)
 				_visual_root.rotation.x = -0.18
+			if _head_pivot != null:
+				_head_pivot.rotation.x = -0.10
 		"dive":
-			_apply_limb_pose(0.35, 0.45, -1.45, -1.45)
+			_apply_limb_pose(0.35, 0.45, -1.52, -1.52, -0.18, 0.18, 0.08, -0.08)
 			if _visual_root != null:
-				_visual_root.rotation.x = -1.18
+				_visual_root.rotation.x = -1.22
 				_visual_root.position.y = 0.28
+				_visual_root.scale = Vector3(0.84, 0.84, 1.28)
+			if _head_pivot != null:
+				_head_pivot.rotation.x = 0.56
 		"launched":
-			_apply_limb_pose(-0.6, 0.8, -2.0, -1.7)
+			_apply_limb_pose(-0.78, 0.92, -2.35, -1.95, -0.52, 0.48, -0.24, 0.24)
 			if _visual_root != null:
-				_visual_root.rotation.x = -0.55
-				_visual_root.rotation.z = 0.42
-				_visual_root.scale = Vector3(0.88, 1.18, 0.88)
+				_visual_root.rotation.x = -0.75 - sin(anim_t * 10.0) * 0.25
+				_visual_root.rotation.z = 0.48
+				_visual_root.scale = Vector3(0.84, 1.22, 0.84)
+			if _head_pivot != null:
+				_head_pivot.rotation.x = 0.22
+				_head_pivot.rotation.z = -0.18
 		"cheer":
 			var ch: float = anim_t * 7.0
-			_apply_limb_pose(0.15, -0.15, -2.35 + sin(ch) * 0.25, -2.35 - sin(ch) * 0.25)
+			_apply_limb_pose(0.15, -0.15, -2.35 + sin(ch) * 0.25, -2.35 - sin(ch) * 0.25, -0.22, 0.22)
 			if _visual_root != null:
 				_visual_root.position.y = absf(sin(ch)) * 0.24
+		"podium_1":
+			var p1: float = anim_t * 7.4
+			var jump_arc: float = absf(sin(p1))
+			var wave: float = sin(p1 * 1.15)
+			_apply_limb_pose(
+				0.32 * jump_arc,
+				0.26 * jump_arc,
+				-2.55 + wave * 0.22,
+				-2.55 - wave * 0.22,
+				-0.36 - wave * 0.26,
+				0.36 + wave * 0.26,
+				-0.14 * jump_arc,
+				0.14 * jump_arc
+			)
+			if _visual_root != null:
+				_visual_root.position.y = jump_arc * 0.34
+				_visual_root.scale = Vector3(
+					lerpf(1.08, 0.88, jump_arc),
+					lerpf(0.90, 1.16, jump_arc),
+					lerpf(1.08, 0.88, jump_arc)
+				)
+				_visual_root.rotation.x = -0.06 * jump_arc
+			if _torso != null:
+				_torso.rotation.z = wave * 0.11
+			if _head_pivot != null:
+				_head_pivot.rotation.x = -0.12 * jump_arc
+				_head_pivot.rotation.z = -wave * 0.10
+		"podium_2":
+			var p2: float = anim_t * 6.0
+			var bounce: float = absf(sin(p2))
+			var clap: float = absf(sin(p2 * 1.5))
+			_apply_limb_pose(
+				sin(p2) * 0.20,
+				-sin(p2) * 0.20,
+				-1.45 - 0.18 * bounce,
+				-1.45 - 0.18 * bounce,
+				0.32 * clap - 0.18,
+				-0.32 * clap + 0.18
+			)
+			if _visual_root != null:
+				_visual_root.position.y = bounce * 0.16
+				_visual_root.scale = Vector3(
+					lerpf(1.05, 0.94, bounce),
+					lerpf(0.94, 1.09, bounce),
+					lerpf(1.05, 0.94, bounce)
+				)
+			if _torso != null:
+				_torso.rotation.z = sin(p2 * 0.5) * 0.09
+			if _head_pivot != null:
+				_head_pivot.rotation.x = -0.08 + bounce * 0.10
+				_head_pivot.rotation.y = sin(p2 * 0.5) * 0.16
+		"podium_3":
+			var p3: float = anim_t * 5.4
+			var sway: float = sin(p3)
+			var pump: float = sin(p3 * 2.0)
+			_apply_limb_pose(
+				0.26 * maxf(0.0, sway),
+				0.26 * maxf(0.0, -sway),
+				-2.18 + pump * 0.42,
+				-2.18 - pump * 0.42,
+				-0.28,
+				0.28
+			)
+			if _visual_root != null:
+				_visual_root.position.y = absf(pump) * 0.12
+				_visual_root.rotation.z = sway * 0.16
+			if _torso != null:
+				_torso.rotation.y = sway * 0.18
+			if _head_pivot != null:
+				_head_pivot.rotation.z = -sway * 0.14
+				_head_pivot.rotation.x = absf(sway) * 0.09
 		_:
 			_apply_limb_pose(0.0, 0.0, 0.0, 0.0)
 
-	if _back_node != null and back_id == "windup_key":
-		_back_node.rotation.z = anim_t * 3.8
+	if _back_node != null:
+		if back_id == "windup_key":
+			_back_node.rotation.z = anim_t * 4.4
+		elif back_id.ends_with("wings"):
+			_back_node.rotation.x = sin(anim_t * 9.0) * 0.16
+		elif back_id.ends_with("tail"):
+			_back_node.rotation.y = sin(anim_t * 8.0) * 0.22
 	_update_contact_shadow()
 
 
@@ -431,6 +614,10 @@ func clear_pose_override() -> void:
 		_visual_root.position = Vector3.ZERO
 		_visual_root.rotation = Vector3(0.0, _facing_yaw, 0.0)
 		_visual_root.scale = Vector3.ONE
+	if _head_pivot != null:
+		_head_pivot.rotation = Vector3.ZERO
+	if _torso != null:
+		_torso.rotation = Vector3.ZERO
 
 
 func update_checkpoint(idx: int, pos: Vector3) -> bool:
@@ -449,10 +636,22 @@ func apply_knockback(impulse: Vector3, stun_sec: float = 0.30, spawn_burst: bool
 	velocity.y = maxf(velocity.y, impulse.y)
 	_knockback_vel = Vector3(impulse.x * 0.35, 0.0, impulse.z * 0.35)
 	_stun_timer = maxf(_stun_timer, stun_sec)
+	_dive_state = ""
 	_dive_timer = 0.0
-	_squash_vec = Vector3(1.22, 0.78, 1.22)
+	_dive_slide_timer = 0.0
+	_jump_launched_by_player = false
+	_jump_cut_applied = true
+	_apply_squash_impulse(Vector3(1.28, 0.72, 1.28), Vector3(1.8, -2.6, 1.8))
+	_head_bobble_vel -= 9.5
+	var imp_len: float = impulse.length()
+	if imp_len > 5.0 and stun_sec >= 0.24:
+		_is_tumbling = true
 	if spawn_burst:
 		spawn_toy_burst(global_position + Vector3(0.0, 0.75, 0.0), 10)
+		spawn_impact_ring(global_position + Vector3(0.0, 0.65, 0.0), Color("#FFD43B"))
+		spawn_dust_puff(global_position + Vector3(0.0, 0.35, 0.0), 5, 1.05)
+		if imp_len >= 9.0:
+			heavy_hit_received.emit(self, imp_len)
 
 
 func apply_turbo_boost(dir: Vector3, duration: float = TURBO_DURATION_SEC) -> void:
@@ -465,11 +664,84 @@ func apply_turbo_boost(dir: Vector3, duration: float = TURBO_DURATION_SEC) -> vo
 	_turbo_timer = maxf(_turbo_timer, duration)
 	velocity.x = _turbo_dir.x * MOVE_SPEED * TURBO_MULT
 	velocity.z = _turbo_dir.z * MOVE_SPEED * TURBO_MULT
-	_squash_vec = Vector3(0.86, 1.12, 1.16)
+	_apply_squash_impulse(Vector3(0.84, 1.14, 1.24), Vector3(-1.2, 1.2, 2.0))
+	spawn_dust_puff(global_position + Vector3(0.0, 0.22, 0.0), 4, 0.90)
 
 
 func is_turbo_active() -> bool:
 	return _turbo_timer > 0.0
+
+
+func is_diving() -> bool:
+	return not _dive_state.is_empty()
+
+
+func is_in_dive_slide() -> bool:
+	return _dive_state == "slide"
+
+
+func get_dive_state() -> String:
+	return _dive_state
+
+
+func resolve_racer_bump(other: ToyRacer3D, delta: float) -> bool:
+	if other == null or other == self:
+		return false
+	if is_respawning or other.is_respawning:
+		return false
+	if race_finished or other.race_finished:
+		return false
+	if invulnerable_timer > 0.0 or other.invulnerable_timer > 0.0:
+		return false
+	if absf(global_position.y - other.global_position.y) >= BUMP_HEIGHT_TOL:
+		return false
+
+	var delta_xz: Vector3 = Vector3(other.global_position.x - global_position.x, 0.0, other.global_position.z - global_position.z)
+	var horiz_dist: float = delta_xz.length()
+	if horiz_dist >= BUMP_RADIUS:
+		return false
+
+	var normal: Vector3 = Vector3.RIGHT
+	if horiz_dist > 0.001:
+		normal = delta_xz / horiz_dist
+	else:
+		normal = Vector3(1.0, 0.0, 0.0) if (player_id < other.player_id) else Vector3(-1.0, 0.0, 0.0)
+
+	var overlap: float = BUMP_RADIUS - horiz_dist
+	var sep_weight: float = clampf(delta * 28.0, 0.40, 1.0)
+	var sep: Vector3 = normal * overlap * 0.5 * sep_weight
+	global_position -= sep
+	other.global_position += sep
+
+	if _bump_cooldown > 0.0 or other._bump_cooldown > 0.0:
+		return false
+
+	var rel_v: Vector3 = velocity - other.velocity
+	var closing_speed: float = maxf(0.0, rel_v.x * normal.x + rel_v.z * normal.z)
+	var impulse_mag: float = clampf(BUMP_MIN_IMPULSE + closing_speed * 0.42, BUMP_MIN_IMPULSE, BUMP_MAX_IMPULSE)
+
+	# Elastic rubber jostle impulse
+	velocity.x -= normal.x * impulse_mag * 0.65
+	velocity.z -= normal.z * impulse_mag * 0.65
+	other.velocity.x += normal.x * impulse_mag * 0.65
+	other.velocity.z += normal.z * impulse_mag * 0.65
+	if closing_speed > 3.6:
+		if is_on_floor():
+			velocity.y = maxf(velocity.y, 1.45)
+		if other.is_on_floor():
+			other.velocity.y = maxf(other.velocity.y, 1.45)
+
+	_bump_cooldown = BUMP_COOLDOWN_SEC
+	other._bump_cooldown = BUMP_COOLDOWN_SEC
+
+	_apply_squash_impulse(Vector3(1.20, 0.88, 0.86), Vector3(1.6, -1.0, -1.4))
+	other._apply_squash_impulse(Vector3(1.20, 0.88, 0.86), Vector3(1.6, -1.0, -1.4))
+	_head_bobble_vel -= 3.8
+	other._head_bobble_vel -= 3.8
+
+	var mid: Vector3 = (global_position + other.global_position) * 0.5 + Vector3(0.0, 0.55, 0.0)
+	spawn_dust_puff(mid, 3, 0.72)
+	return true
 
 
 func trigger_ko_respawn(play_burst: bool = true) -> void:
@@ -525,6 +797,73 @@ func spawn_toy_burst(world_pos: Vector3, count: int = 12) -> void:
 		})
 
 
+func spawn_dust_puff(world_pos: Vector3, count: int = 4, scale_mult: float = 1.0) -> void:
+	if _fx_parent == null or not is_inside_tree():
+		return
+	if _cached_dust_mesh == null:
+		_cached_dust_mesh = SphereMesh.new()
+		_cached_dust_mesh.radius = 0.22
+		_cached_dust_mesh.height = 0.44
+		_cached_dust_mesh.radial_segments = 10
+		_cached_dust_mesh.rings = 6
+	for i: int in range(count):
+		var mi: MeshInstance3D = MeshInstance3D.new()
+		mi.mesh = _cached_dust_mesh
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat: StandardMaterial3D = StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(0.97, 0.985, 1.0, 0.84)
+		mi.material_override = mat
+		_fx_parent.add_child(mi)
+		var angle: float = (TAU * float(i) / float(maxi(1, count))) + randf_range(-0.35, 0.35)
+		var spread: float = randf_range(0.08, 0.28) * scale_mult
+		mi.global_position = world_pos + Vector3(cos(angle) * spread, randf_range(0.02, 0.14), sin(angle) * spread)
+		var base_s: float = randf_range(0.55, 0.88) * scale_mult
+		mi.scale = Vector3.ONE * base_s
+		var spd: float = randf_range(1.1, 2.7) * scale_mult
+		var vel: Vector3 = Vector3(cos(angle) * spd, randf_range(0.65, 1.85) * scale_mult, sin(angle) * spd)
+		_active_dust.append({
+			"node": mi,
+			"mat": mat,
+			"vel": vel,
+			"start_scale": base_s,
+			"end_scale": base_s * randf_range(1.65, 2.25),
+			"life": 0.0,
+			"max_life": randf_range(0.36, 0.56),
+		})
+
+
+func spawn_impact_ring(world_pos: Vector3, col: Color = Color("#FFD43B")) -> void:
+	if _fx_parent == null or not is_inside_tree():
+		return
+	if _cached_ring_mesh == null:
+		_cached_ring_mesh = TorusMesh.new()
+		_cached_ring_mesh.inner_radius = 0.38
+		_cached_ring_mesh.outer_radius = 0.52
+		_cached_ring_mesh.rings = 18
+		_cached_ring_mesh.ring_segments = 8
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = _cached_ring_mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(col.r, col.g, col.b, 0.92)
+	mi.material_override = mat
+	_fx_parent.add_child(mi)
+	mi.global_position = world_pos
+	mi.scale = Vector3(0.72, 0.40, 0.72)
+	_active_rings.append({
+		"node": mi,
+		"mat": mat,
+		"base_color": col,
+		"life": 0.0,
+		"max_life": 0.32,
+	})
+
+
 func is_shoving() -> bool:
 	return _shove_timer > 0.0
 
@@ -543,6 +882,8 @@ func get_respawn_time_left() -> float:
 
 func _physics_process(delta: float) -> void:
 	_update_bursts(delta)
+	_update_dust(delta)
+	_update_rings(delta)
 
 	if _pose_override_active:
 		return
@@ -564,8 +905,16 @@ func _physics_process(delta: float) -> void:
 			_knockback_vel = Vector3.ZERO
 			invulnerable_timer = INVULN_DURATION_SEC
 			_stun_timer = 0.0
+			_dive_state = ""
 			_dive_timer = 0.0
+			_dive_slide_timer = 0.0
 			_turbo_timer = 0.0
+			_is_tumbling = false
+			_tumble_pitch = 0.0
+			_tumble_roll = 0.0
+			_jump_launched_by_player = false
+			_jump_cut_applied = false
+			_apply_squash_impulse(Vector3(0.82, 1.24, 0.82), Vector3(-1.0, 1.6, -1.0))
 			if _visual_root != null:
 				_visual_root.visible = true
 				_visual_root.rotation = Vector3(0.0, _facing_yaw, 0.0)
@@ -574,6 +923,7 @@ func _physics_process(delta: float) -> void:
 			if _name_badge != null:
 				_name_badge.visible = _badge_allowed and not display_name.is_empty()
 			spawn_toy_burst(global_position + Vector3(0.0, 0.65, 0.0), 8)
+			spawn_dust_puff(global_position + Vector3(0.0, 0.35, 0.0), 5, 1.0)
 			respawn_completed.emit(self)
 		return
 
@@ -593,9 +943,25 @@ func _physics_process(delta: float) -> void:
 	if grounded:
 		_coyote_timer = COYOTE_SEC
 		if not _was_on_floor:
-			_squash_vec = Vector3(1.18, 0.82, 1.18)
+			var impact_speed: float = absf(_last_air_vy)
+			var impact: float = clampf((impact_speed - 1.8) / 14.0, 0.12, 1.0)
+			_apply_squash_impulse(
+				Vector3(1.0 + 0.28 * impact, 1.0 - 0.30 * impact, 1.0 + 0.28 * impact),
+				Vector3(1.6, -2.2, 1.6) * impact
+			)
+			_head_bobble_vel -= 7.8 * impact
+			_jump_launched_by_player = false
+			_jump_cut_applied = false
+			if impact_speed > 4.2 and _dive_state != "air":
+				var puff_count: int = clampi(int(round(3.0 + impact * 5.0)), 4, 8)
+				spawn_dust_puff(global_position + Vector3(0.0, 0.10, 0.0), puff_count, 0.78 + impact * 0.50)
+			landed.emit(self, impact_speed)
+			if _dive_state == "air" and _dive_air_elapsed > 0.06:
+				_enter_dive_belly_slide()
+		_last_air_vy = 0.0
 	else:
 		_coyote_timer = maxf(0.0, _coyote_timer - delta)
+		_last_air_vy = velocity.y
 	_was_on_floor = grounded
 
 	if jump_just_pressed:
@@ -608,6 +974,7 @@ func _physics_process(delta: float) -> void:
 	_shove_cooldown = maxf(0.0, _shove_cooldown - delta)
 	_shove_timer = maxf(0.0, _shove_timer - delta)
 	_stun_timer = maxf(0.0, _stun_timer - delta)
+	_bump_cooldown = maxf(0.0, _bump_cooldown - delta)
 
 	var flat_wish: Vector3 = Vector3(move_wish.x, 0.0, move_wish.z)
 	if flat_wish.length() > 1.0:
@@ -621,48 +988,89 @@ func _physics_process(delta: float) -> void:
 		if _turbo_trail_timer <= 0.0:
 			_turbo_trail_timer = 0.08
 			spawn_toy_burst(global_position + Vector3(0.0, 0.35, 0.0), 1)
+			spawn_dust_puff(global_position + Vector3(0.0, 0.16, 0.0), 2, 0.65)
 
-	# Handle Dive action (belly-flop lunge + 0.45s recovery)
+	# Handle Dive action (true jump-to-dive -> belly slide -> bouncy pop-up)
 	if dive_just_pressed:
 		dive_just_pressed = false
-		if _dive_cooldown <= 0.0 and _dive_timer <= 0.0 and _stun_timer <= 0.0:
+		if _dive_cooldown <= 0.0 and _dive_state.is_empty() and _stun_timer <= 0.0:
 			var lunge_dir: Vector3 = flat_wish.normalized() if flat_wish.length_squared() > 0.04 else get_forward_dir()
 			_facing_yaw = atan2(-lunge_dir.x, -lunge_dir.z)
 			velocity.x = lunge_dir.x * DIVE_SPEED
 			velocity.z = lunge_dir.z * DIVE_SPEED
 			velocity.y = maxf(velocity.y, DIVE_UP_SPEED)
+			_dive_state = "air"
+			_dive_air_elapsed = 0.0
+			_dive_slide_timer = 0.0
 			_dive_timer = DIVE_RECOVERY_SEC
 			_dive_cooldown = DIVE_COOLDOWN_SEC
-			_squash_vec = Vector3(0.84, 0.80, 1.32)
+			_jump_launched_by_player = false
+			_jump_cut_applied = true
+			_apply_squash_impulse(Vector3(0.80, 0.80, 1.34), Vector3(-1.1, -0.9, 2.2))
+			spawn_dust_puff(global_position + Vector3(0.0, 0.24, 0.0), 5, 0.96)
 			dive_performed.emit(self)
 
 	# Handle Shove action (1.65m forward knockback)
 	if shove_just_pressed:
 		shove_just_pressed = false
-		if _shove_cooldown <= 0.0 and _dive_timer <= 0.0 and _stun_timer <= 0.0:
+		if _shove_cooldown <= 0.0 and _dive_state.is_empty() and _stun_timer <= 0.0:
 			_shove_timer = 0.24
 			_shove_cooldown = SHOVE_COOLDOWN_SEC
+			_apply_squash_impulse(Vector3(0.92, 0.95, 1.16), Vector3(-0.6, -0.3, 1.4))
 			shove_requested.emit(self, global_position + Vector3(0.0, 0.7, 0.0), get_forward_dir())
 
 	# Execute buffered / coyote jump
-	if _jump_buffer_timer > 0.0 and _coyote_timer > 0.0 and _dive_timer <= 0.14 and _stun_timer <= 0.0:
+	var can_jump_from_dive: bool = _dive_state.is_empty() or (_dive_state == "slide" and _dive_slide_timer <= 0.10)
+	if _jump_buffer_timer > 0.0 and _coyote_timer > 0.0 and can_jump_from_dive and _stun_timer <= 0.0:
 		velocity.y = JUMP_VELOCITY * sqrt(maxf(0.5, g_mult)) * (1.0 / maxf(0.72, g_mult) if g_mult < 1.0 else 1.0)
 		velocity.y = clampf(velocity.y, JUMP_VELOCITY * 0.92, JUMP_VELOCITY * 1.25)
 		_coyote_timer = 0.0
 		_jump_buffer_timer = 0.0
+		_dive_state = ""
 		_dive_timer = 0.0
-		_squash_vec = Vector3(0.84, 1.22, 0.84)
+		_dive_slide_timer = 0.0
+		_jump_launched_by_player = is_local_player
+		_jump_cut_applied = false
+		_apply_squash_impulse(Vector3(0.80, 1.28, 0.80), Vector3(-1.2, 2.2, -1.2))
+		_head_bobble_vel += 4.2
+		spawn_dust_puff(global_position + Vector3(0.0, 0.10, 0.0), 5, 1.0)
 		jumped.emit(self)
 
-	# Horizontal motion
+	# Variable jump height cut on early Jump release (local player micro-hops over sweepers)
+	if is_local_player and not jump_held and _jump_launched_by_player and not _jump_cut_applied:
+		if velocity.y > 4.0 and _stun_timer <= 0.0 and _dive_state.is_empty():
+			velocity.y *= JUMP_CUT_MULT
+			_jump_cut_applied = true
+
+	# Horizontal motion & dive state machine
 	var horiz: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
-	if _dive_timer > 0.0:
-		_dive_timer = maxf(0.0, _dive_timer - delta)
-		var slide_drag: float = 5.5 if not on_ice_surface else 1.6
+	if _dive_state == "air":
+		_dive_air_elapsed += delta
+		_dive_timer = maxf(0.28, DIVE_RECOVERY_SEC - _dive_air_elapsed * 0.3)
+		var air_slide_drag: float = AIR_DRAG * 0.45
+		horiz = horiz.move_toward(Vector3.ZERO, air_slide_drag * delta)
+	elif _dive_state == "slide":
+		_dive_slide_timer -= delta
+		_dive_timer = maxf(0.0, _dive_slide_timer)
+		_dive_dust_timer -= delta
+		if _dive_dust_timer <= 0.0:
+			_dive_dust_timer = 0.062
+			spawn_dust_puff(global_position + Vector3(0.0, 0.10, 0.0) - get_forward_dir() * 0.25, 2, 0.80)
+		var slide_drag: float = 7.4 if not on_ice_surface else 1.4
 		horiz = horiz.move_toward(Vector3.ZERO, slide_drag * delta)
+		if _dive_slide_timer <= 0.0:
+			_dive_state = ""
+			_dive_timer = 0.0
+			if grounded:
+				velocity.y = maxf(velocity.y, DIVE_POPUP_VY)
+				_jump_launched_by_player = false
+				_jump_cut_applied = true
+			_apply_squash_impulse(Vector3(0.84, 1.22, 0.84), Vector3(-1.0, 1.8, -1.0))
+			spawn_dust_puff(global_position + Vector3(0.0, 0.14, 0.0), 3, 0.82)
 	elif _stun_timer > 0.0:
 		horiz = horiz.move_toward(Vector3.ZERO, 4.5 * delta)
 	else:
+		_dive_timer = 0.0
 		var friction_factor: float = clampf(global_friction_mult, 0.25, 1.5)
 		if on_ice_surface:
 			friction_factor *= 0.22
@@ -694,8 +1102,14 @@ func _physics_process(delta: float) -> void:
 	velocity.x = horiz.x
 	velocity.z = horiz.z
 
+	# Asymmetric jump gravity: 1.0x rise, 0.52x apex hang-time, 1.55x snappy fall
 	if not grounded:
-		velocity.y -= eff_gravity * delta
+		var arc_mult: float = 1.0
+		if absf(velocity.y) < APEX_HANG_VEL:
+			arc_mult = APEX_GRAVITY_MULT
+		elif velocity.y < 0.0:
+			arc_mult = FALL_GRAVITY_MULT
+		velocity.y -= eff_gravity * arc_mult * delta
 		velocity.y = maxf(velocity.y, -28.0)
 
 	# Clear per-frame surface forces before collision step refreshes them
@@ -710,76 +1124,295 @@ func _physics_process(delta: float) -> void:
 		fell_into_void.emit(self)
 		return
 
-	_animate_visuals(delta, Vector2(velocity.x, velocity.z).length(), is_on_floor())
+	var post_grounded: bool = is_on_floor()
+	var post_h_speed: float = Vector2(velocity.x, velocity.z).length()
+
+	# Immediate belly-slam transition when air dive lands on this step
+	if _dive_state == "air" and post_grounded and (_dive_air_elapsed > 0.08 or velocity.y <= 0.1):
+		_enter_dive_belly_slide()
+
+	# Throttled footstep dust puffs while sprinting
+	if post_grounded and _dive_state.is_empty() and _stun_timer <= 0.0 and post_h_speed > 3.2:
+		_footstep_dust_timer -= delta
+		if _footstep_dust_timer <= 0.0:
+			_footstep_dust_timer = clampf(0.24 - post_h_speed * 0.011, 0.11, 0.22)
+			spawn_dust_puff(global_position + Vector3(0.0, 0.08, 0.0), 2, 0.56)
+	else:
+		_footstep_dust_timer = minf(_footstep_dust_timer, 0.06)
+
+	_animate_visuals(delta, post_h_speed, post_grounded)
 	_update_contact_shadow()
+
+
+func _enter_dive_belly_slide() -> void:
+	_dive_state = "slide"
+	_dive_slide_timer = DIVE_SLIDE_SEC
+	_dive_timer = DIVE_SLIDE_SEC
+	_dive_dust_timer = 0.0
+	_apply_squash_impulse(Vector3(1.32, 0.68, 1.26), Vector3(1.8, -2.5, 1.4))
+	_head_bobble_vel -= 6.0
+	spawn_dust_puff(global_position + Vector3(0.0, 0.12, 0.0), 6, 1.15)
+
+
+func _apply_squash_impulse(instant_scale: Vector3, vel_kick: Vector3 = Vector3.ZERO) -> void:
+	_squash_vec = Vector3(
+		clampf(instant_scale.x, SQUASH_MIN, SQUASH_MAX),
+		clampf(instant_scale.y, SQUASH_MIN, SQUASH_MAX),
+		clampf(instant_scale.z, SQUASH_MIN, SQUASH_MAX)
+	)
+	_squash_vel = _squash_vel * 0.30 + vel_kick
+
+
+func _step_squash_spring(delta: float) -> void:
+	var dt_total: float = minf(delta, 0.05)
+	var steps: int = 2 if dt_total > 0.024 else 1
+	var h: float = dt_total / float(steps)
+	for _s: int in range(steps):
+		var accel: Vector3 = (Vector3.ONE - _squash_vec) * SQUASH_SPRING_K - _squash_vel * SQUASH_SPRING_DAMP
+		_squash_vel += accel * h
+		_squash_vec += _squash_vel * h
+	_squash_vec.x = clampf(_squash_vec.x, SQUASH_MIN, SQUASH_MAX)
+	_squash_vec.y = clampf(_squash_vec.y, SQUASH_MIN, SQUASH_MAX)
+	_squash_vec.z = clampf(_squash_vec.z, SQUASH_MIN, SQUASH_MAX)
+
+	var hb_accel: float = -_head_bobble * 145.0 - _head_bobble_vel * 12.5
+	_head_bobble_vel += hb_accel * dt_total
+	_head_bobble = clampf(_head_bobble + _head_bobble_vel * dt_total, -0.42, 0.38)
 
 
 func _animate_visuals(delta: float, h_speed: float, grounded: bool) -> void:
 	if _visual_root == null:
 		return
 
-	_squash_vec = _squash_vec.lerp(Vector3.ONE, clampf(delta * 12.0, 0.0, 1.0))
+	_step_squash_spring(delta)
 	_visual_root.scale = _squash_vec
 	_visual_root.rotation.y = _facing_yaw
 
+	var raw_turn: float = angle_difference(_prev_facing_yaw, _facing_yaw) / maxf(0.001, delta)
+	_prev_facing_yaw = _facing_yaw
+	_turn_rate = lerpf(_turn_rate, clampf(raw_turn, -8.0, 8.0), clampf(delta * 10.0, 0.0, 1.0))
+
+	var limb_blend: float = clampf(delta * 14.0, 0.0, 1.0)
 	var target_pitch: float = 0.0
 	var target_roll: float = 0.0
 	var body_y_off: float = 0.0
+	var torso_pitch: float = 0.0
+	var torso_yaw: float = 0.0
+	var torso_roll: float = 0.0
+	var head_pitch: float = _head_bobble
+	var head_yaw: float = clampf(_turn_rate * 0.14, -0.34, 0.34)
+	var head_roll: float = 0.0
+
+	var t_leg_lx: float = 0.0
+	var t_leg_rx: float = 0.0
+	var t_leg_lz: float = 0.0
+	var t_leg_rz: float = 0.0
+	var t_arm_lx: float = 0.0
+	var t_arm_rx: float = 0.0
+	var t_arm_lz: float = 0.0
+	var t_arm_rz: float = 0.0
+
+	var total_speed: float = velocity.length()
+	var wants_tumble: bool = _stun_timer > 0.0 and (h_speed > 5.0 or absf(velocity.y) > 5.0 or (_is_tumbling and not grounded))
+	if not wants_tumble and _is_tumbling:
+		_is_tumbling = false
 
 	if race_finished:
-		_run_cycle += delta * 6.5
-		body_y_off = absf(sin(_run_cycle)) * 0.20
-		_apply_limb_pose(0.18, -0.18, -2.35 + sin(_run_cycle) * 0.28, -2.35 - sin(_run_cycle) * 0.28)
-	elif _dive_timer > 0.0:
-		target_pitch = -1.16
+		_run_cycle += delta * 6.8
+		body_y_off = absf(sin(_run_cycle)) * 0.22
+		t_leg_lx = 0.18
+		t_leg_rx = -0.18
+		t_arm_lx = -2.42 + sin(_run_cycle) * 0.30
+		t_arm_rx = -2.42 - sin(_run_cycle) * 0.30
+		t_arm_lz = -0.26
+		t_arm_rz = 0.26
+		torso_roll = sin(_run_cycle * 0.5) * 0.10
+		head_pitch += -0.10 * absf(sin(_run_cycle))
+	elif _dive_state == "air":
+		target_pitch = -1.24
 		body_y_off = 0.28
-		_apply_limb_pose(0.35, 0.45, -1.48, -1.48)
+		t_leg_lx = 0.35
+		t_leg_rx = 0.45
+		t_arm_lx = -1.55
+		t_arm_rx = -1.55
+		t_arm_lz = -0.16
+		t_arm_rz = 0.16
+		head_pitch += 0.58
+		head_yaw *= 0.4
+	elif _dive_state == "slide":
+		target_pitch = -1.32
+		body_y_off = 0.22
+		t_leg_lx = 0.48
+		t_leg_rx = 0.32
+		t_arm_lx = -1.35
+		t_arm_rx = -1.35
+		t_arm_lz = -0.30
+		t_arm_rz = 0.30
+		head_pitch += 0.62
+		torso_roll = sin(_run_cycle * 3.0) * 0.08
+	elif wants_tumble:
+		_is_tumbling = true
+		_run_cycle += delta * 18.0
+		_tumble_pitch += delta * 11.5
+		_tumble_roll = sin(_run_cycle * 0.85) * 0.55
+		t_leg_lx = sin(_run_cycle * 1.4) * 1.15
+		t_leg_rx = -sin(_run_cycle * 1.4) * 1.15
+		t_leg_lz = 0.22
+		t_leg_rz = -0.22
+		t_arm_lx = -1.95 + sin(_run_cycle * 1.7) * 0.85
+		t_arm_rx = -1.95 - sin(_run_cycle * 1.7) * 0.85
+		t_arm_lz = -0.62 + cos(_run_cycle * 1.3) * 0.28
+		t_arm_rz = 0.62 - cos(_run_cycle * 1.3) * 0.28
+		head_roll = sin(_run_cycle * 1.1) * 0.24
 	elif _stun_timer > 0.0:
-		target_pitch = -0.35
-		target_roll = sin(_run_cycle * 3.0) * 0.25
 		_run_cycle += delta * 14.0
-		_apply_limb_pose(-0.55, 0.65, -1.75, -1.50)
+		target_pitch = -0.32
+		target_roll = sin(_run_cycle * 2.1) * 0.24
+		t_leg_lx = -0.52 + sin(_run_cycle) * 0.25
+		t_leg_rx = 0.60 - sin(_run_cycle) * 0.25
+		t_arm_lx = -1.78 + sin(_run_cycle * 1.5) * 0.35
+		t_arm_rx = -1.52 - sin(_run_cycle * 1.5) * 0.35
+		t_arm_lz = -0.36
+		t_arm_rz = 0.36
+		head_roll = -target_roll * 0.6
 	elif not grounded:
-		target_pitch = clampf(-velocity.y * 0.025, -0.24, 0.22)
-		_apply_limb_pose(0.55, -0.45, -1.05, -0.95)
+		target_pitch = clampf(-velocity.y * 0.028, -0.26, 0.24)
+		torso_roll = clampf(_turn_rate * 0.06, -0.16, 0.16)
+		var air_wave: float = sin(_run_cycle * 2.0) * 0.12
+		t_leg_lx = 0.58 + air_wave
+		t_leg_rx = -0.42 - air_wave
+		t_arm_lx = -1.18 - clampf(velocity.y * 0.04, -0.35, 0.45)
+		t_arm_rx = -1.04 - clampf(velocity.y * 0.04, -0.35, 0.45)
+		t_arm_lz = -0.22
+		t_arm_rz = 0.22
+		head_pitch += clampf(-velocity.y * 0.018, -0.16, 0.22)
 	elif h_speed > 0.45:
-		var freq: float = clampf(h_speed * 1.45, 5.0, 16.0)
+		var freq: float = clampf(h_speed * 1.48, 5.2, 16.5)
 		_run_cycle += delta * freq
-		var swing: float = clampf(h_speed / MOVE_SPEED, 0.25, 1.15)
-		body_y_off = absf(sin(_run_cycle)) * 0.075 * swing
-		target_pitch = -0.09 * swing
-		var arm_l_x: float = -sin(_run_cycle) * 0.72 * swing
-		var arm_r_x: float = sin(_run_cycle) * 0.72 * swing
-		if _shove_timer > 0.0:
-			arm_l_x = -1.45
-			arm_r_x = -1.45
-		_apply_limb_pose(sin(_run_cycle) * 0.78 * swing, -sin(_run_cycle) * 0.78 * swing, arm_l_x, arm_r_x)
+		var swing: float = clampf(h_speed / MOVE_SPEED, 0.25, 1.20)
+		var s_ph: float = sin(_run_cycle)
+		body_y_off = absf(s_ph) * 0.08 * swing
+		target_pitch = -0.095 * swing
+		torso_roll = s_ph * 0.11 * minf(swing, 1.0) + clampf(_turn_rate * 0.085, -0.22, 0.22)
+		torso_yaw = -s_ph * 0.08 * minf(swing, 1.0)
+		head_roll = -s_ph * 0.048 * minf(swing, 1.0)
+		head_pitch += absf(s_ph) * 0.055 * swing
+		t_leg_lx = s_ph * 0.80 * swing
+		t_leg_rx = -s_ph * 0.80 * swing
+		t_arm_lx = -s_ph * 0.74 * swing
+		t_arm_rx = s_ph * 0.74 * swing
+		t_arm_lz = -0.08 * swing
+		t_arm_rz = 0.08 * swing
 	else:
 		_run_cycle += delta * 2.4
-		body_y_off = sin(_run_cycle) * 0.015
-		if _shove_timer > 0.0:
-			_apply_limb_pose(0.0, 0.0, -1.45, -1.45)
-		else:
-			_apply_limb_pose(0.0, 0.0, sin(_run_cycle) * 0.06, -sin(_run_cycle) * 0.06)
+		body_y_off = sin(_run_cycle) * 0.018
+		torso_roll = sin(_run_cycle * 0.5) * 0.025
+		head_pitch += sin(_run_cycle) * 0.032
+		t_arm_lx = sin(_run_cycle) * 0.07
+		t_arm_rx = -sin(_run_cycle) * 0.07
 
+	if _shove_timer > 0.0 and _dive_state.is_empty() and _stun_timer <= 0.0:
+		t_arm_lx = -1.55
+		t_arm_rx = -1.55
+		t_arm_lz = 0.12
+		t_arm_rz = -0.12
+		torso_yaw = -0.32
+		torso_pitch = -0.22
+		head_pitch += 0.14
+
+	if _torso == null:
+		target_roll += torso_roll
+		target_pitch += torso_pitch
+
+	# Smooth visual root orientation & bounce height
 	_visual_root.position.y = lerpf(_visual_root.position.y, body_y_off, clampf(delta * 16.0, 0.0, 1.0))
-	_visual_root.rotation.x = lerp_angle(_visual_root.rotation.x, target_pitch, clampf(delta * 14.0, 0.0, 1.0))
-	_visual_root.rotation.z = lerp_angle(_visual_root.rotation.z, target_roll, clampf(delta * 14.0, 0.0, 1.0))
+	if _is_tumbling:
+		_visual_root.rotation.x = _tumble_pitch
+		_visual_root.rotation.z = lerp_angle(_visual_root.rotation.z, _tumble_roll, clampf(delta * 10.0, 0.0, 1.0))
+	else:
+		_tumble_pitch = lerp_angle(_visual_root.rotation.x, target_pitch, clampf(delta * 14.0, 0.0, 1.0))
+		_visual_root.rotation.x = _tumble_pitch
+		_visual_root.rotation.z = lerp_angle(_visual_root.rotation.z, target_roll, clampf(delta * 14.0, 0.0, 1.0))
 
-	if _back_node != null and back_id == "windup_key":
-		var spin_rate: float = 10.5 if _turbo_timer > 0.0 else (5.0 if h_speed > 0.8 else 2.4)
-		_back_node.rotation.z += delta * spin_rate
+	# Smooth hierarchical secondary nodes
+	if _torso != null:
+		_torso_rot.x = lerp_angle(_torso_rot.x, torso_pitch, limb_blend)
+		_torso_rot.y = lerp_angle(_torso_rot.y, torso_yaw, limb_blend)
+		_torso_rot.z = lerp_angle(_torso_rot.z, torso_roll, limb_blend)
+		_torso.rotation = _torso_rot
+
+	if _head_pivot != null:
+		_head_rot.x = lerp_angle(_head_rot.x, head_pitch, clampf(delta * 15.0, 0.0, 1.0))
+		_head_rot.y = lerp_angle(_head_rot.y, head_yaw, clampf(delta * 11.0, 0.0, 1.0))
+		_head_rot.z = lerp_angle(_head_rot.z, head_roll, clampf(delta * 13.0, 0.0, 1.0))
+		_head_pivot.rotation = _head_rot
+
+	# Smooth every limb via lerp_angle (zero harsh state snaps)
+	_leg_l_rot_x = lerp_angle(_leg_l_rot_x, t_leg_lx, limb_blend)
+	_leg_r_rot_x = lerp_angle(_leg_r_rot_x, t_leg_rx, limb_blend)
+	_leg_l_rot_z = lerp_angle(_leg_l_rot_z, t_leg_lz, limb_blend)
+	_leg_r_rot_z = lerp_angle(_leg_r_rot_z, t_leg_rz, limb_blend)
+	_arm_l_rot_x = lerp_angle(_arm_l_rot_x, t_arm_lx, limb_blend)
+	_arm_r_rot_x = lerp_angle(_arm_r_rot_x, t_arm_rx, limb_blend)
+	_arm_l_rot_z = lerp_angle(_arm_l_rot_z, t_arm_lz, limb_blend)
+	_arm_r_rot_z = lerp_angle(_arm_r_rot_z, t_arm_rz, limb_blend)
+
+	if _leg_l != null:
+		_leg_l.rotation.x = _leg_l_rot_x
+		_leg_l.rotation.z = _leg_l_rot_z
+	if _leg_r != null:
+		_leg_r.rotation.x = _leg_r_rot_x
+		_leg_r.rotation.z = _leg_r_rot_z
+	if _arm_l != null:
+		_arm_l.rotation.x = _arm_l_rot_x
+		_arm_l.rotation.z = _arm_l_rot_z
+	if _arm_r != null:
+		_arm_r.rotation.x = _arm_r_rot_x
+		_arm_r.rotation.z = _arm_r_rot_z
+
+	# Velocity-reactive accessories
+	if _back_node != null:
+		if back_id == "windup_key":
+			var spin_rate: float = 16.0 if (_turbo_timer > 0.0 or not _dive_state.is_empty()) else (3.0 + total_speed * 0.95)
+			_back_node.rotation.z += delta * spin_rate
+		elif back_id.ends_with("wings"):
+			var flap_freq: float = 15.0 if (not grounded or _turbo_timer > 0.0) else (4.0 + h_speed * 0.8)
+			_wing_phase += delta * flap_freq
+			_back_node.rotation.x = sin(_wing_phase) * (0.24 if not grounded else 0.12)
+		elif back_id.ends_with("tail"):
+			_back_node.rotation.y = sin(_run_cycle * 1.15) * (0.14 + clampf(h_speed * 0.03, 0.0, 0.24))
 
 
-func _apply_limb_pose(leg_lx: float, leg_rx: float, arm_lx: float, arm_rx: float) -> void:
+func _apply_limb_pose(
+	leg_lx: float,
+	leg_rx: float,
+	arm_lx: float,
+	arm_rx: float,
+	arm_lz: float = 0.0,
+	arm_rz: float = 0.0,
+	leg_lz: float = 0.0,
+	leg_rz: float = 0.0
+) -> void:
+	_leg_l_rot_x = leg_lx
+	_leg_r_rot_x = leg_rx
+	_leg_l_rot_z = leg_lz
+	_leg_r_rot_z = leg_rz
+	_arm_l_rot_x = arm_lx
+	_arm_r_rot_x = arm_rx
+	_arm_l_rot_z = arm_lz
+	_arm_r_rot_z = arm_rz
 	if _leg_l != null:
 		_leg_l.rotation.x = leg_lx
+		_leg_l.rotation.z = leg_lz
 	if _leg_r != null:
 		_leg_r.rotation.x = leg_rx
+		_leg_r.rotation.z = leg_rz
 	if _arm_l != null:
 		_arm_l.rotation.x = arm_lx
+		_arm_l.rotation.z = arm_lz
 	if _arm_r != null:
 		_arm_r.rotation.x = arm_rx
+		_arm_r.rotation.z = arm_rz
 
 
 func _update_contact_shadow() -> void:
@@ -834,6 +1467,55 @@ func _update_bursts(delta: float) -> void:
 		_active_bursts[i] = item
 
 
+func _update_dust(delta: float) -> void:
+	for i: int in range(_active_dust.size() - 1, -1, -1):
+		var item: Dictionary = _active_dust[i]
+		var life: float = float(item.get("life", 0.0)) + delta
+		var max_life: float = float(item.get("max_life", 0.45))
+		var node: MeshInstance3D = item.get("node") as MeshInstance3D
+		var mat: StandardMaterial3D = item.get("mat") as StandardMaterial3D
+		if node == null or mat == null or life >= max_life:
+			if node != null:
+				node.queue_free()
+			_active_dust.remove_at(i)
+			continue
+		var t: float = clampf(life / max_life, 0.0, 1.0)
+		var vel: Vector3 = item.get("vel", Vector3.ZERO) as Vector3
+		vel.x *= clampf(1.0 - delta * 3.8, 0.0, 1.0)
+		vel.z *= clampf(1.0 - delta * 3.8, 0.0, 1.0)
+		vel.y += 1.4 * delta
+		node.global_position += vel * delta
+		var sc: float = lerpf(float(item.get("start_scale", 0.6)), float(item.get("end_scale", 1.3)), sqrt(t))
+		node.scale = Vector3.ONE * sc
+		mat.albedo_color.a = 0.84 * (1.0 - t * t)
+		item["life"] = life
+		item["vel"] = vel
+		_active_dust[i] = item
+
+
+func _update_rings(delta: float) -> void:
+	for i: int in range(_active_rings.size() - 1, -1, -1):
+		var item: Dictionary = _active_rings[i]
+		var life: float = float(item.get("life", 0.0)) + delta
+		var max_life: float = float(item.get("max_life", 0.32))
+		var node: MeshInstance3D = item.get("node") as MeshInstance3D
+		var mat: StandardMaterial3D = item.get("mat") as StandardMaterial3D
+		if node == null or mat == null or life >= max_life:
+			if node != null:
+				node.queue_free()
+			_active_rings.remove_at(i)
+			continue
+		var t: float = clampf(life / max_life, 0.0, 1.0)
+		var ease_out: float = 1.0 - pow(1.0 - t, 3.0)
+		var sc_xz: float = lerpf(0.72, 2.55, ease_out)
+		var sc_y: float = lerpf(0.42, 0.14, ease_out)
+		node.scale = Vector3(sc_xz, sc_y, sc_xz)
+		var base_col: Color = item.get("base_color", Color("#FFD43B")) as Color
+		mat.albedo_color = Color(base_col.r, base_col.g, base_col.b, 0.92 * (1.0 - t))
+		item["life"] = life
+		_active_rings[i] = item
+
+
 func _load_cosmetic(stem: String) -> PackedScene:
 	if _cached_cosmetics.has(stem):
 		return _cached_cosmetics[stem] as PackedScene
@@ -867,18 +1549,35 @@ func _collect_and_clone_tint_materials(node: Node) -> void:
 					cur_mat = mi.mesh.surface_get_material(s_idx)
 				if cur_mat is StandardMaterial3D:
 					var sm: StandardMaterial3D = cur_mat as StandardMaterial3D
-					if sm.resource_name.begins_with("Mat_PlayerTint"):
+					var rname: String = sm.resource_name
+					if rname.begins_with("Mat_Eye") or sm.emission_enabled:
+						continue
+					if rname.begins_with("Mat_PlayerTint"):
+						if rname == "Mat_PlayerTint_%s" % player_id:
+							if not _tinted_materials.has(sm):
+								_tinted_materials.append(sm)
+							continue
 						var dup: StandardMaterial3D = sm.duplicate() as StandardMaterial3D
 						dup.resource_name = "Mat_PlayerTint_%s" % player_id
+						dup.vertex_color_use_as_albedo = true
 						dup.roughness = 0.28
 						dup.clearcoat_enabled = true
 						dup.clearcoat = 0.42
 						dup.clearcoat_roughness = 0.14
 						dup.rim_enabled = true
-						dup.rim = 0.50
-						dup.rim_tint = 0.25
+						dup.rim = 0.45
+						dup.rim_tint = 0.30
 						mi.set_surface_override_material(s_idx, dup)
 						_tinted_materials.append(dup)
+					elif not rname.ends_with("_AO"):
+						var cdup: StandardMaterial3D = sm.duplicate() as StandardMaterial3D
+						cdup.resource_name = rname + "_AO"
+						cdup.vertex_color_use_as_albedo = true
+						cdup.roughness = clampf(sm.roughness, 0.22, 0.65)
+						cdup.rim_enabled = true
+						cdup.rim = 0.45 if sm.metallic < 0.5 else 0.30
+						cdup.rim_tint = 0.30
+						mi.set_surface_override_material(s_idx, cdup)
 	for child: Node in node.get_children():
 		_collect_and_clone_tint_materials(child)
 

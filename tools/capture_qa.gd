@@ -1,6 +1,6 @@
 extends SceneTree
 
-const OUT_DIR := "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/a0c23bcd-40a0-4e92-bae9-126828a50a6c/trap_toy_qa_renders"
+const OUT_DIR := "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/a0c23bcd-40a0-4e92-bae9-126828a50a6c/trap_toy_qa_renders_v2"
 
 var _shots: Array[Dictionary] = [
 	{"mode": "title", "file": "01_title_3d.png"},

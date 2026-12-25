@@ -9,6 +9,7 @@ signal trap_triggered(trap: SurfaceTrap3D, racer: Node3D)
 const TRAP_MODEL_DIR: String = "res://assets/models/traps"
 
 static var _cached_scenes: Dictionary = {}
+static var _cached_ao_mats: Dictionary = {}
 
 var instance_id: String = ""
 var trap_id: String = "spring_flipper"
@@ -883,6 +884,29 @@ func _cache_original_materials(node: Node) -> void:
 		return
 	if node is MeshInstance3D:
 		var mi: MeshInstance3D = node as MeshInstance3D
+		if mi.mesh != null:
+			var sc: int = mi.mesh.get_surface_count()
+			for s_idx: int in range(sc):
+				var cur_mat: Material = mi.get_surface_override_material(s_idx)
+				if cur_mat == null:
+					cur_mat = mi.mesh.surface_get_material(s_idx)
+				if cur_mat is StandardMaterial3D:
+					var sm: StandardMaterial3D = cur_mat as StandardMaterial3D
+					if sm.emission_enabled or sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+						continue
+					var rname: String = sm.resource_name
+					if rname.begins_with("Mat_Eye") or rname.contains("Glow") or rname.contains("Flame"):
+						continue
+					var mat_key: int = sm.get_instance_id()
+					var ao_mat: StandardMaterial3D = _cached_ao_mats.get(mat_key, null) as StandardMaterial3D
+					if ao_mat == null:
+						ao_mat = sm.duplicate() as StandardMaterial3D
+						ao_mat.vertex_color_use_as_albedo = true
+						ao_mat.rim_enabled = true
+						ao_mat.rim = 0.42
+						ao_mat.rim_tint = 0.30
+						_cached_ao_mats[mat_key] = ao_mat
+					mi.set_surface_override_material(s_idx, ao_mat)
 		_orig_materials[mi] = mi.material_override
 	for child: Node in node.get_children():
 		_cache_original_materials(child)
