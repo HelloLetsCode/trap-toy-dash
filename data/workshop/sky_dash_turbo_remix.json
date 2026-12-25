@@ -1,0 +1,48 @@
+{
+  "id": "sky_dash_turbo_remix",
+  "title_key": "course.sky_dash_turbo_remix.name",
+  "title_fallback": "極速混亂示範道",
+  "author": "Trap Toy Dash Studio",
+  "creator_verified": true,
+  "is_official": true,
+  "base_course": "sky_dash",
+  "physics_overrides": {
+    "gravity_mult": 0.78,
+    "knockback_mult": 1.4,
+    "cooldown_mult": 0.75,
+    "hazard_speed_mult": 1.25,
+    "floor_friction_mult": 1.0
+  },
+  "preset_traps": [
+    {
+      "instance_id": "preset_turbo_1",
+      "trap_id": "turbo_boost",
+      "owner_id": "workshop",
+      "sector": 0,
+      "surface": "floor",
+      "position": [0.0, 0.0, -14.0],
+      "rotation_deg": 0.0,
+      "is_preset": true
+    },
+    {
+      "instance_id": "preset_spring_1",
+      "trap_id": "spring_flipper",
+      "owner_id": "workshop",
+      "sector": 1,
+      "surface": "floor",
+      "position": [-2.5, 0.0, -34.0],
+      "rotation_deg": 0.0,
+      "is_preset": true
+    },
+    {
+      "instance_id": "preset_mallet_1",
+      "trap_id": "pendulum_mallet",
+      "owner_id": "workshop",
+      "sector": 2,
+      "surface": "overhead",
+      "position": [0.0, 4.2, -56.0],
+      "rotation_deg": 0.0,
+      "is_preset": true
+    }
+  ]
+}

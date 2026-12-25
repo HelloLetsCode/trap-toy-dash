@@ -1,0 +1,17 @@
+{
+  "id": "sky_dash",
+  "title_key": "course.sky_dash.name",
+  "title_fallback": "雲霄彩虹衝刺",
+  "author": "Trap Toy Dash Studio",
+  "creator_verified": true,
+  "is_official": true,
+  "base_course": "sky_dash",
+  "physics_overrides": {
+    "gravity_mult": 1.0,
+    "knockback_mult": 1.0,
+    "cooldown_mult": 1.0,
+    "hazard_speed_mult": 1.0,
+    "floor_friction_mult": 1.0
+  },
+  "preset_traps": []
+}

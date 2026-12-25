@@ -1,0 +1,1286 @@
+{
+  "zodiac_block_base.glb": {
+    "size": 396792,
+    "nodes": [
+      "ArmL",
+      "ArmR",
+      "BackSlot",
+      "CheekL",
+      "CheekR",
+      "EyeL",
+      "EyeR",
+      "FacePlate",
+      "HeadBlock",
+      "HeadSlot",
+      "HeadPivot",
+      "LegL",
+      "LegR",
+      "BellyPanel",
+      "Torso",
+      "ZodiacBlockBase"
+    ],
+    "node_details": {
+      "ArmL": [
+        -0.2750000059604645,
+        0.5450000166893005,
+        0
+      ],
+      "ArmR": [
+        0.2750000059604645,
+        0.5450000166893005,
+        0
+      ],
+      "BackSlot": [
+        0,
+        0.44999998807907104,
+        0.20499999821186066
+      ],
+      "CheekL": [
+        -0.19499999284744263,
+        0.23600000143051147,
+        -0.33000001311302185
+      ],
+      "CheekR": [
+        0.19499999284744263,
+        0.23600000143051147,
+        -0.33000001311302185
+      ],
+      "EyeL": [
+        -0.13500000536441803,
+        0.312000036239624,
+        -0.328000009059906
+      ],
+      "EyeR": [
+        0.13500000536441803,
+        0.312000036239624,
+        -0.328000009059906
+      ],
+      "FacePlate": [
+        0,
+        0,
+        0
+      ],
+      "HeadBlock": [
+        0,
+        0,
+        0
+      ],
+      "HeadSlot": [
+        0,
+        0.6200000047683716,
+        0
+      ],
+      "HeadPivot": [
+        0,
+        0.6200000047683716,
+        0
+      ],
+      "LegL": [
+        -0.14499999582767487,
+        0.25,
+        0
+      ],
+      "LegR": [
+        0.14499999582767487,
+        0.25,
+        0
+      ],
+      "BellyPanel": [
+        0,
+        0,
+        0
+      ],
+      "Torso": [
+        0,
+        0,
+        0
+      ],
+      "ZodiacBlockBase": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.458,
+      0.0,
+      -0.363
+    ],
+    "max": [
+      0.458,
+      1.241,
+      0.301
+    ],
+    "dims": [
+      0.917,
+      1.241,
+      0.663
+    ]
+  },
+  "head_dragon.glb": {
+    "size": 180356,
+    "nodes": [
+      "DragonHeadgear",
+      "HeadDragon"
+    ],
+    "node_details": {
+      "DragonHeadgear": [
+        0,
+        0,
+        0
+      ],
+      "HeadDragon": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.452,
+      -0.358,
+      -0.282
+    ],
+    "max": [
+      0.452,
+      0.415,
+      0.333
+    ],
+    "dims": [
+      0.904,
+      0.773,
+      0.615
+    ]
+  },
+  "head_tiger.glb": {
+    "size": 100548,
+    "nodes": [
+      "TigerHeadgear",
+      "HeadTiger"
+    ],
+    "node_details": {
+      "TigerHeadgear": [
+        0,
+        0,
+        0
+      ],
+      "HeadTiger": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.384,
+      -0.132,
+      -0.293
+    ],
+    "max": [
+      0.384,
+      0.222,
+      0.284
+    ],
+    "dims": [
+      0.769,
+      0.354,
+      0.577
+    ]
+  },
+  "head_rabbit.glb": {
+    "size": 40296,
+    "nodes": [
+      "RabbitHeadgear",
+      "HeadRabbit"
+    ],
+    "node_details": {
+      "RabbitHeadgear": [
+        0,
+        0,
+        0
+      ],
+      "HeadRabbit": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.334,
+      -0.09,
+      -0.255
+    ],
+    "max": [
+      0.334,
+      0.469,
+      0.255
+    ],
+    "dims": [
+      0.668,
+      0.56,
+      0.51
+    ]
+  },
+  "head_ox.glb": {
+    "size": 99212,
+    "nodes": [
+      "OxHeadgear",
+      "HeadOx"
+    ],
+    "node_details": {
+      "OxHeadgear": [
+        0,
+        0,
+        0
+      ],
+      "HeadOx": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.508,
+      -0.208,
+      -0.26
+    ],
+    "max": [
+      0.508,
+      0.385,
+      0.28
+    ],
+    "dims": [
+      1.016,
+      0.593,
+      0.539
+    ]
+  },
+  "head_rooster.glb": {
+    "size": 79360,
+    "nodes": [
+      "RoosterHeadgear",
+      "HeadRooster"
+    ],
+    "node_details": {
+      "RoosterHeadgear": [
+        0,
+        0,
+        0
+      ],
+      "HeadRooster": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.389,
+      -0.124,
+      -0.27
+    ],
+    "max": [
+      0.389,
+      0.4,
+      0.283
+    ],
+    "dims": [
+      0.778,
+      0.524,
+      0.553
+    ]
+  },
+  "head_pig.glb": {
+    "size": 40768,
+    "nodes": [
+      "PigHeadgear",
+      "HeadPig"
+    ],
+    "node_details": {
+      "PigHeadgear": [
+        0,
+        0,
+        0
+      ],
+      "HeadPig": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.456,
+      -0.106,
+      -0.26
+    ],
+    "max": [
+      0.456,
+      0.197,
+      0.27
+    ],
+    "dims": [
+      0.912,
+      0.303,
+      0.529
+    ]
+  },
+  "back_dragon_wings.glb": {
+    "size": 83304,
+    "nodes": [
+      "DragonWings",
+      "BackDragonWings"
+    ],
+    "node_details": {
+      "DragonWings": [
+        0,
+        0,
+        0
+      ],
+      "BackDragonWings": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.451,
+      -0.108,
+      -0.005
+    ],
+    "max": [
+      0.451,
+      0.273,
+      0.211
+    ],
+    "dims": [
+      0.901,
+      0.382,
+      0.217
+    ]
+  },
+  "back_tiger_tail.glb": {
+    "size": 40832,
+    "nodes": [
+      "TigerTail",
+      "BackTigerTail"
+    ],
+    "node_details": {
+      "TigerTail": [
+        0,
+        0,
+        0
+      ],
+      "BackTigerTail": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.058,
+      -0.107,
+      -0.023
+    ],
+    "max": [
+      0.058,
+      0.245,
+      0.465
+    ],
+    "dims": [
+      0.116,
+      0.352,
+      0.488
+    ]
+  },
+  "back_rabbit_tail.glb": {
+    "size": 95464,
+    "nodes": [
+      "RabbitTail",
+      "BackRabbitTail"
+    ],
+    "node_details": {
+      "RabbitTail": [
+        0,
+        0,
+        0
+      ],
+      "BackRabbitTail": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.147,
+      -0.134,
+      0.0
+    ],
+    "max": [
+      0.147,
+      0.149,
+      0.297
+    ],
+    "dims": [
+      0.294,
+      0.283,
+      0.297
+    ]
+  },
+  "back_ox_tail.glb": {
+    "size": 28636,
+    "nodes": [
+      "OxTail",
+      "BackOxTail"
+    ],
+    "node_details": {
+      "OxTail": [
+        0,
+        0,
+        0
+      ],
+      "BackOxTail": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.058,
+      -0.172,
+      -0.019
+    ],
+    "max": [
+      0.058,
+      0.042,
+      0.527
+    ],
+    "dims": [
+      0.115,
+      0.214,
+      0.546
+    ]
+  },
+  "back_rooster_wings.glb": {
+    "size": 74764,
+    "nodes": [
+      "RoosterWings",
+      "BackRoosterWings"
+    ],
+    "node_details": {
+      "RoosterWings": [
+        0,
+        0,
+        0
+      ],
+      "BackRoosterWings": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.381,
+      -0.13,
+      -0.003
+    ],
+    "max": [
+      0.381,
+      0.134,
+      0.237
+    ],
+    "dims": [
+      0.761,
+      0.264,
+      0.24
+    ]
+  },
+  "back_pig_tail.glb": {
+    "size": 40760,
+    "nodes": [
+      "PigTail",
+      "BackPigTail"
+    ],
+    "node_details": {
+      "PigTail": [
+        0,
+        0,
+        0
+      ],
+      "BackPigTail": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.087,
+      -0.1,
+      -0.014
+    ],
+    "max": [
+      0.101,
+      0.089,
+      0.268
+    ],
+    "dims": [
+      0.189,
+      0.189,
+      0.282
+    ]
+  },
+  "back_windup_key.glb": {
+    "size": 105936,
+    "nodes": [
+      "WindupKey",
+      "BackWindupKey"
+    ],
+    "node_details": {
+      "WindupKey": [
+        0,
+        0,
+        0
+      ],
+      "BackWindupKey": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.172,
+      -0.286,
+      0.0
+    ],
+    "max": [
+      0.172,
+      0.286,
+      0.255
+    ],
+    "dims": [
+      0.344,
+      0.572,
+      0.255
+    ]
+  },
+  "tile_floor_2x2.glb": {
+    "size": 43504,
+    "nodes": [
+      "TileFloor",
+      "TileFloor2x2"
+    ],
+    "node_details": {
+      "TileFloor": [
+        0,
+        0,
+        0
+      ],
+      "TileFloor2x2": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.998,
+      -0.45,
+      -0.998
+    ],
+    "max": [
+      0.998,
+      0.001,
+      0.998
+    ],
+    "dims": [
+      1.995,
+      0.451,
+      1.995
+    ]
+  },
+  "rail_guard_2m.glb": {
+    "size": 127448,
+    "nodes": [
+      "RailGuard",
+      "RailGuard2m"
+    ],
+    "node_details": {
+      "RailGuard": [
+        0,
+        0,
+        0
+      ],
+      "RailGuard2m": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -1.025,
+      -0.0,
+      -0.115
+    ],
+    "max": [
+      1.025,
+      0.85,
+      0.115
+    ],
+    "dims": [
+      2.05,
+      0.85,
+      0.23
+    ]
+  },
+  "wall_trap_panel_2x2.glb": {
+    "size": 74688,
+    "nodes": [
+      "WallTrapPanel",
+      "WallTrapPanel2x2"
+    ],
+    "node_details": {
+      "WallTrapPanel": [
+        0,
+        0,
+        0
+      ],
+      "WallTrapPanel2x2": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -1.01,
+      0.0,
+      -0.185
+    ],
+    "max": [
+      1.01,
+      2.0,
+      0.2
+    ],
+    "dims": [
+      2.02,
+      2.0,
+      0.385
+    ]
+  },
+  "overhead_beam_arch.glb": {
+    "size": 169644,
+    "nodes": [
+      "OverheadBeam",
+      "OverheadBeamArch"
+    ],
+    "node_details": {
+      "OverheadBeam": [
+        0,
+        0,
+        0
+      ],
+      "OverheadBeamArch": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -5.25,
+      0.0,
+      -0.69
+    ],
+    "max": [
+      5.25,
+      5.475,
+      0.69
+    ],
+    "dims": [
+      10.5,
+      5.475,
+      1.38
+    ]
+  },
+  "obs_sweeper_bar.glb": {
+    "size": 170832,
+    "nodes": [
+      "SweeperArm",
+      "SweeperHub",
+      "ObsSweeperBar"
+    ],
+    "node_details": {
+      "SweeperArm": [
+        0,
+        0.550000011920929,
+        0
+      ],
+      "SweeperHub": [
+        0,
+        0,
+        0
+      ],
+      "ObsSweeperBar": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -3.199,
+      -0.0,
+      -0.62
+    ],
+    "max": [
+      3.199,
+      1.078,
+      0.62
+    ],
+    "dims": [
+      6.398,
+      1.078,
+      1.24
+    ]
+  },
+  "obs_seesaw_plank.glb": {
+    "size": 109872,
+    "nodes": [
+      "SeesawCradle",
+      "SeesawDeck",
+      "ObsSeesawPlank"
+    ],
+    "node_details": {
+      "SeesawCradle": [
+        0,
+        0,
+        0
+      ],
+      "SeesawDeck": [
+        0,
+        0.7200000286102295,
+        0
+      ],
+      "ObsSeesawPlank": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -2.04,
+      0.0,
+      -3.75
+    ],
+    "max": [
+      2.04,
+      0.96,
+      3.75
+    ],
+    "dims": [
+      4.08,
+      0.96,
+      7.5
+    ]
+  },
+  "obs_bumper_pillar.glb": {
+    "size": 174828,
+    "nodes": [
+      "BumperPillar",
+      "ObsBumperPillar"
+    ],
+    "node_details": {
+      "BumperPillar": [
+        0,
+        0,
+        0
+      ],
+      "ObsBumperPillar": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.766,
+      -0.0,
+      -0.766
+    ],
+    "max": [
+      0.766,
+      1.808,
+      0.766
+    ],
+    "dims": [
+      1.533,
+      1.808,
+      1.533
+    ]
+  },
+  "obs_pusher_gate.glb": {
+    "size": 61220,
+    "nodes": [
+      "PusherGate",
+      "ObsPusherGate"
+    ],
+    "node_details": {
+      "PusherGate": [
+        0,
+        0,
+        0
+      ],
+      "ObsPusherGate": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -1.9,
+      0.0,
+      -0.35
+    ],
+    "max": [
+      1.9,
+      2.205,
+      0.35
+    ],
+    "dims": [
+      3.8,
+      2.205,
+      0.7
+    ]
+  },
+  "checkpoint_arch.glb": {
+    "size": 233648,
+    "nodes": [
+      "CheckpointArch.001",
+      "CheckpointArch"
+    ],
+    "node_details": {
+      "CheckpointArch.001": [
+        0,
+        0,
+        0
+      ],
+      "CheckpointArch": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -5.38,
+      -0.0,
+      -0.68
+    ],
+    "max": [
+      5.38,
+      5.965,
+      0.68
+    ],
+    "dims": [
+      10.76,
+      5.965,
+      1.36
+    ]
+  },
+  "finish_crown_arch.glb": {
+    "size": 504156,
+    "nodes": [
+      "CrownMesh",
+      "FinishArch",
+      "FinishCrownArch"
+    ],
+    "node_details": {
+      "CrownMesh": [
+        0,
+        6.599999904632568,
+        0
+      ],
+      "FinishArch": [
+        0,
+        0,
+        0
+      ],
+      "FinishCrownArch": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -5.31,
+      0.0,
+      -1.058
+    ],
+    "max": [
+      5.31,
+      7.365,
+      1.058
+    ],
+    "dims": [
+      10.62,
+      7.365,
+      2.116
+    ]
+  },
+  "bg_cloud.glb": {
+    "size": 116644,
+    "nodes": [
+      "BgCloud.001",
+      "BgCloud"
+    ],
+    "node_details": {
+      "BgCloud.001": [
+        0,
+        0,
+        0
+      ],
+      "BgCloud": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -2.693,
+      -0.78,
+      -0.98
+    ],
+    "max": [
+      2.763,
+      1.4,
+      0.98
+    ],
+    "dims": [
+      5.456,
+      2.18,
+      1.96
+    ]
+  },
+  "bg_floating_island.glb": {
+    "size": 72308,
+    "nodes": [
+      "BgFloatingIsland.001",
+      "BgFloatingIsland"
+    ],
+    "node_details": {
+      "BgFloatingIsland.001": [
+        0,
+        0,
+        0
+      ],
+      "BgFloatingIsland": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -2.953,
+      -2.5,
+      -2.46
+    ],
+    "max": [
+      2.953,
+      2.763,
+      2.46
+    ],
+    "dims": [
+      5.906,
+      5.263,
+      4.919
+    ]
+  },
+  "trap_spring_flipper.glb": {
+    "size": 122244,
+    "nodes": [
+      "FlipperPlate",
+      "SpringBase",
+      "TrapSpringFlipper"
+    ],
+    "node_details": {
+      "FlipperPlate": [
+        0,
+        0.1599999964237213,
+        0.7599999904632568
+      ],
+      "SpringBase": [
+        0,
+        0,
+        0
+      ],
+      "TrapSpringFlipper": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.91,
+      0.0,
+      -0.91
+    ],
+    "max": [
+      0.91,
+      0.33,
+      0.91
+    ],
+    "dims": [
+      1.82,
+      0.33,
+      1.82
+    ]
+  },
+  "trap_ice_slip.glb": {
+    "size": 73676,
+    "nodes": [
+      "IceSlip",
+      "TrapIceSlip"
+    ],
+    "node_details": {
+      "IceSlip": [
+        0,
+        0,
+        0
+      ],
+      "TrapIceSlip": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.91,
+      0.0,
+      -0.91
+    ],
+    "max": [
+      0.91,
+      0.168,
+      0.91
+    ],
+    "dims": [
+      1.82,
+      0.168,
+      1.82
+    ]
+  },
+  "trap_turbo_boost.glb": {
+    "size": 100592,
+    "nodes": [
+      "TurboBoost",
+      "TrapTurboBoost"
+    ],
+    "node_details": {
+      "TurboBoost": [
+        0,
+        0,
+        0
+      ],
+      "TrapTurboBoost": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.91,
+      0.0,
+      -0.91
+    ],
+    "max": [
+      0.91,
+      0.183,
+      0.91
+    ],
+    "dims": [
+      1.82,
+      0.183,
+      1.82
+    ]
+  },
+  "trap_boxing_wall.glb": {
+    "size": 211564,
+    "nodes": [
+      "BoxingPlate",
+      "GloveHead",
+      "ScissorSpring",
+      "TrapBoxingWall"
+    ],
+    "node_details": {
+      "BoxingPlate": [
+        0,
+        0,
+        0
+      ],
+      "GloveHead": [
+        0,
+        0,
+        0.6000000238418579
+      ],
+      "ScissorSpring": [
+        0,
+        0,
+        0.1599999964237213
+      ],
+      "TrapBoxingWall": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.9,
+      -0.9,
+      0.0
+    ],
+    "max": [
+      0.9,
+      0.9,
+      1.601
+    ],
+    "dims": [
+      1.8,
+      1.8,
+      1.601
+    ]
+  },
+  "trap_wind_turbine.glb": {
+    "size": 208944,
+    "nodes": [
+      "FanBlades",
+      "TurbineCowling",
+      "TrapWindTurbine"
+    ],
+    "node_details": {
+      "FanBlades": [
+        0,
+        0,
+        0.4399999976158142
+      ],
+      "TurbineCowling": [
+        0,
+        0,
+        0
+      ],
+      "TrapWindTurbine": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.9,
+      -0.9,
+      0.0
+    ],
+    "max": [
+      0.9,
+      0.9,
+      0.675
+    ],
+    "dims": [
+      1.8,
+      1.8,
+      0.675
+    ]
+  },
+  "trap_pendulum_mallet.glb": {
+    "size": 193968,
+    "nodes": [
+      "PendulumArm",
+      "PendulumMount",
+      "TrapPendulumMallet"
+    ],
+    "node_details": {
+      "PendulumArm": [
+        0,
+        0,
+        0
+      ],
+      "PendulumMount": [
+        0,
+        0,
+        0
+      ],
+      "TrapPendulumMallet": [
+        0,
+        0,
+        0
+      ]
+    },
+    "texcoord0": true,
+    "normals": true,
+    "min": [
+      -0.89,
+      -3.41,
+      -0.69
+    ],
+    "max": [
+      0.89,
+      0.0,
+      0.69
+    ],
+    "dims": [
+      1.78,
+      3.41,
+      1.38
+    ]
+  }
+}
